@@ -219,6 +219,49 @@ main {
   margin: 4px 0;
 }
 
+.update {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.update p {
+  margin: 4px 0;
+}
+
+.update-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.update-log summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.update-log ul {
+  margin: 6px 0 2px;
+  padding-left: 20px;
+  font-size: 13px;
+}
+
+.link-button {
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.link-button:hover {
+  color: var(--text);
+}
+
 .columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));

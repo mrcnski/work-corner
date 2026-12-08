@@ -4,7 +4,7 @@ run:
 	node src/server/main.ts
 
 dev:
-	node --watch src/server/main.ts
+	node --watch src/server/app.ts
 
 # Serves made-up sample data on port 4478, with its own config and cache in a temp directory.
 

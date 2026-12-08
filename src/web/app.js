@@ -814,6 +814,101 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+// The server checks GitHub for a newer Work Corner every few hours. The banner offers the update,
+// and "Later" hides it until a newer one lands. After an update the server restarts, and the page
+// reloads once the new version answers.
+
+const DISMISSED_KEY = 'work-corner.update-dismissed';
+const UPDATE_POLL_MS = 30 * 60_000;
+const RESTART_WAIT_MS = 90_000;
+
+let updateState = { info: null, phase: null, message: null };
+
+function setUpdate(changes) {
+  updateState = { ...updateState, ...changes };
+  if (latest) {
+    render(latest);
+  }
+}
+
+async function loadUpdate() {
+  try {
+    const response = await fetch('/api/update');
+    if (response.ok) {
+      setUpdate({ info: await response.json() });
+    }
+  } catch {
+    // The board's own poll reports an unreachable server.
+  }
+}
+
+async function waitForVersion(oldVersion) {
+  const deadline = Date.now() + RESTART_WAIT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    try {
+      const info = await (await fetch('/api/update')).json();
+      if (info.version !== oldVersion) {
+        location.reload();
+        return;
+      }
+    } catch {
+      // Still restarting.
+    }
+  }
+  setUpdate({ phase: null, message: "Work Corner was updated but didn't come back. Check the terminal or log it runs in, then start it again." });
+}
+
+async function runUpdate() {
+  const oldVersion = updateState.info?.version;
+  setUpdate({ phase: 'updating', message: null });
+  try {
+    const response = await fetch('/api/update', { method: 'POST' });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error ?? response.statusText);
+    }
+    if (!data.restarting) {
+      setUpdate({ phase: null, message: 'Updated. Restart Work Corner to load the new version.' });
+      return;
+    }
+    setUpdate({ phase: 'restarting' });
+    await waitForVersion(oldVersion);
+  } catch (error) {
+    setUpdate({ phase: null, message: `Could not update: ${error.message}` });
+    loadUpdate();
+  }
+}
+
+function updateBanner() {
+  const { info, phase, message } = updateState;
+  if (message) {
+    return h('section', { class: 'update' }, h('p', {}, message));
+  }
+  const offered = info && (info.state === 'available' || info.state === 'blocked');
+  if (!offered || (!phase && localStorage.getItem(DISMISSED_KEY) === info.latest)) {
+    return false;
+  }
+  const changes = `${info.behind} new ${info.behind === 1 ? 'change' : 'changes'}`;
+  const later = h('button', { type: 'button', class: 'link-button', onclick: () => { localStorage.setItem(DISMISSED_KEY, info.latest); render(latest); } }, 'Later');
+  const whatsNew = info.commits.length > 0 && h('details', { class: 'update-log' },
+    h('summary', {}, "What's new"),
+    h('ul', {}, info.commits.map((commit) => h('li', {}, commit.subject || commit.sha))));
+  if (info.state === 'blocked') {
+    return h('section', { class: 'update' },
+      h('div', { class: 'update-head' }, h('p', {}, `A Work Corner update is ready (${changes}), but it can't install itself. ${info.reason}`), h('span', { class: 'spacer' }), later),
+      whatsNew);
+  }
+  const label = phase === 'updating' ? 'Updating…' : phase === 'restarting' ? 'Restarting…' : 'Update';
+  return h('section', { class: 'update' },
+    h('div', { class: 'update-head' },
+      h('p', {}, `A Work Corner update is ready: ${changes}.`),
+      h('span', { class: 'spacer' }),
+      !phase && later,
+      h('button', { type: 'button', disabled: Boolean(phase), onclick: runUpdate }, label)),
+    whatsNew);
+}
+
 function teamSection(team) {
   if (team.length === 0) {
     return false;
@@ -928,6 +1023,7 @@ function render(data) {
   // replaceChildren neither flattens arrays nor skips false, so the list is cleaned first.
 
   board.replaceChildren(...[
+    updateBanner(),
     data.errors.length > 0 && h('section', { class: 'errors' },
       data.errors.map((error) => h('p', {}, h('strong', {}, `${error.source}: `), error.message))),
     hero(data, tier),
@@ -1002,6 +1098,8 @@ refreshButton.addEventListener('click', async () => {
 });
 
 setInterval(renderStatus, 30_000);
+setInterval(loadUpdate, UPDATE_POLL_MS);
 load();
 loadNext();
+loadUpdate();
 loadTodos();

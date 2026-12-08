@@ -57,6 +57,16 @@ Set up Work Corner for me. Read README.md and CLAUDE.md first.
 | `make dev` | Start it, restarting on every source change |
 | `make check` | Typecheck and run the tests (run `npm install` once first) |
 
+## Updates
+
+Every six hours Work Corner fetches its upstream branch. When there's something new, a banner
+offers to update. "Update" fast-forwards the checkout and restarts the server, and the page reloads.
+A checkout with its own commits or uncommitted changes isn't touched; the banner says so instead.
+Turn the check off under "Check for updates" in Settings.
+
+If a new version fails to start, the server log names the command that goes back to the previous
+one.
+
 ## How it works
 
 A small Node server fetches your PRs with `gh` and your tickets from the Jira REST API, caches the
