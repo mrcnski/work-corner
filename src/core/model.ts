@@ -1,5 +1,6 @@
 import type { Config } from './config.ts';
 import type { Check, PullRequest, ReviewRequest } from './github.ts';
+import { type Effort, estimateEffort } from './effort.ts';
 import { extractKeys, type Ticket } from './jira.ts';
 
 export interface SourceError {
@@ -45,6 +46,7 @@ export interface PrView {
   failedChecks: Check[];
   pendingChecks: number;
   sandboxUrl: string | null;
+  effort: Effort | null;
 }
 
 export interface WorkItem {
@@ -131,6 +133,7 @@ export function toPrView(pr: PullRequest, config: Config): PrView {
     failedChecks: pr.checks.filter((check) => check.state === 'failure'),
     pendingChecks: pr.checks.filter((check) => check.state === 'pending').length,
     sandboxUrl: findSandboxUrl(pr, config.hygiene.sandboxLinkText),
+    effort: pr.size ? estimateEffort(pr.size, config) : null,
   };
 }
 

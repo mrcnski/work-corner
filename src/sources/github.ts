@@ -1,10 +1,13 @@
+import type { PrSize } from '../core/effort.ts';
 import {
   normalizePullRequest,
   normalizeReviewRequest,
+  normalizeSize,
   parseOptionalChecks,
   type PullRequest,
   type RawPullRequest,
   type RawRequiredChecks,
+  type RawSize,
   type RawSearchResult,
   type ReviewRequest,
   requiredChecksQuery,
@@ -14,6 +17,7 @@ import { run } from './run.ts';
 const PR_FIELDS = [
   'number', 'title', 'url', 'author', 'isDraft', 'reviewDecision', 'createdAt', 'updatedAt',
   'headRefName', 'labels', 'body', 'statusCheckRollup', 'reviews', 'comments', 'reviewRequests',
+  'additions', 'deletions', 'files',
 ].join(',');
 
 export async function fetchLogin(): Promise<string> {
@@ -54,5 +58,19 @@ export async function fetchReviewRequests(repos: string[]): Promise<ReviewReques
     ...repos.flatMap((repo) => ['--repo', repo]),
     '--json', 'number,title,url,author,isDraft,createdAt,updatedAt,repository',
   ]);
-  return (JSON.parse(stdout) as RawSearchResult[]).map(normalizeReviewRequest);
+  const raws = JSON.parse(stdout) as RawSearchResult[];
+  const sizes = await Promise.all(raws.map((raw) => fetchSize(raw.repository.nameWithOwner, raw.number)));
+  return raws.map((raw, index) => normalizeReviewRequest(raw, sizes[index]));
+}
+
+// The search can't return size, so each request needs its own call. A failed lookup only loses the
+// effort chip.
+
+async function fetchSize(repo: string, number: number): Promise<PrSize | undefined> {
+  try {
+    const stdout = await run('gh', ['pr', 'view', String(number), '--repo', repo, '--json', 'additions,deletions,files']);
+    return normalizeSize(JSON.parse(stdout) as RawSize);
+  } catch {
+    return undefined;
+  }
 }

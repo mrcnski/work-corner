@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { normalizePullRequest, parseOptionalChecks, type RawPullRequest, requiredChecksQuery } from '../src/core/github.ts';
+import { normalizePullRequest, normalizeSize, parseOptionalChecks, type RawPullRequest, requiredChecksQuery } from '../src/core/github.ts';
 
 const raw = JSON.parse(readFileSync(new URL('fixtures/gh-pr.json', import.meta.url), 'utf8')) as RawPullRequest;
 
@@ -45,4 +45,10 @@ test('checks that do not block merging are marked optional', () => {
     statusCheckRollup: [{ name: 'WDIO', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'Test', status: 'COMPLETED', conclusion: 'FAILURE' }],
   }, optional.get(7));
   assert.deepEqual(pr.checks.map((check) => [check.name, check.required]), [['WDIO', false], ['Test', true]]);
+});
+
+test('size comes from the additions, deletions and file list', () => {
+  const size = normalizeSize({ additions: 12, deletions: 3, files: [{ path: 'a.ts', additions: 12, deletions: 3 }] });
+  assert.deepEqual(size, { additions: 12, deletions: 3, files: [{ path: 'a.ts', additions: 12, deletions: 3 }] });
+  assert.equal(normalizeSize({}), undefined);
 });

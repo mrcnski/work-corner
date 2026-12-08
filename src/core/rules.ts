@@ -1,4 +1,5 @@
 import type { Config } from './config.ts';
+import { type Effort, estimateEffort } from './effort.ts';
 import type { PullRequest, ReviewRequest } from './github.ts';
 import type { Ticket } from './jira.ts';
 import { findSandboxUrl, githubPerson, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
@@ -31,6 +32,7 @@ export interface Flag {
   text: string;
   heat?: Heat;
   people?: Person[];
+  effort?: Effort;
 }
 
 // How overdue stale work is: 1 past the threshold, 2 past twice it, 3 past four times it.
@@ -95,7 +97,7 @@ export function testingSection(body: string, heading: string): string | null {
 const DEV_SERVER_PATTERN = /dev[- ]server|localhost|\byarn (run )?dev\b|\bnpm run dev\b/i;
 const NOTION_PATTERN = /notion\.(so|com|site)\//i;
 
-function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
+function reviewRequestFlags(requests: ReviewRequest[], config: Config, now: Date): Flag[] {
   return requests.map((request) => ({
     rule: 'review-request',
     tier: 'needs-you',
@@ -105,6 +107,7 @@ function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
     short: shortTitle(request.title),
     text: `${request.author} asked for your review ${formatAge(request.createdAt, now)} ago`,
     people: [githubPerson(request.author)],
+    ...(request.size ? { effort: estimateEffort(request.size, config) } : {}),
   }));
 }
 
@@ -206,7 +209,7 @@ export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] 
   const tickets = new Map(snapshot.myTickets.map((ticket) => [ticket.key, ticket]));
   const keysWithPr = new Set(snapshot.prs.flatMap((pr) => prKeys(pr)));
   return [
-    ...reviewRequestFlags(snapshot.reviewRequests, now),
+    ...reviewRequestFlags(snapshot.reviewRequests, config, now),
     ...snapshot.prs.flatMap((pr) => prFlags(pr, tickets, snapshot, config, now)),
     ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, keysWithPr.has(ticket.key), config, now)),
   ];

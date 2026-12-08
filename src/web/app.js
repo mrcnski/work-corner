@@ -115,12 +115,23 @@ function titleLine(short, full) {
   ];
 }
 
+// A size bucket with the estimated review time. The numbers behind it are on hover.
+
+function effortChip(effort) {
+  if (!effort) {
+    return false;
+  }
+  const detail = `About ${effort.minutes} min to review: ${effort.lines} changed lines in ${effort.files} files, not counting ignored paths.`;
+  return h('span', { class: `pill effort effort-${effort.bucket}`, title: detail }, `${effort.bucket} · ${effort.minutes} min`);
+}
+
 // Several flags on one PR or ticket read better as one row.
 
 function groupFlags(flags) {
   const rows = new Map();
   for (const flag of flags) {
     const row = rows.get(flag.url) ?? { label: flag.label, url: flag.url, title: flag.title, short: flag.short, flags: [], people: [] };
+    row.effort ??= flag.effort;
     row.people.push(...(flag.people ?? []));
     row.flags.push(flag);
     rows.set(flag.url, row);
@@ -247,7 +258,7 @@ const SECTION_ICONS = { needs: 'note', waiting: 'hourglass', hygiene: 'broom' };
 function flagList(rows) {
   return h('ul', { class: 'flags' }, rows.map((row) =>
     h('li', {},
-      h('div', { class: 'head' }, link(row.url, row.label, { class: 'ref', title: row.title }), titleLine(row.short, row.title), avatars(row.people)),
+      h('div', { class: 'head' }, link(row.url, row.label, { class: 'ref', title: row.title }), titleLine(row.short, row.title), effortChip(row.effort), avatars(row.people)),
       h('div', { class: 'texts' }, row.flags.map((flag, index) => [index > 0 && ' · ', flagText(flag)])))));
 }
 
@@ -343,6 +354,7 @@ function prChip(pr, flagsByUrl) {
     link(pr.url, `#${pr.number}`, { class: 'ref', title: pr.title }),
     titleLine(pr.short, pr.title),
     reviewState(pr),
+    effortChip(pr.effort),
     avatars(pr.reviewers),
     ciState(pr),
     pr.sandboxUrl && link(pr.sandboxUrl, 'Sandbox ↗', { class: 'sandbox' }),

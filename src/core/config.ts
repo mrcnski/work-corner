@@ -39,6 +39,10 @@ export interface Config {
     sandboxLabel: string;
     sandboxLinkText: string;
   };
+  effort: {
+    minutesPer100Lines: number;
+    ignorePaths: string[];
+  };
   claude: {
     command: string;
     model: string;
@@ -86,6 +90,10 @@ export const DEFAULT_CONFIG: Config = {
     pocLinkEpics: [],
     sandboxLabel: 'sandbox',
     sandboxLinkText: 'Sandbox',
+  },
+  effort: {
+    minutesPer100Lines: 8,
+    ignorePaths: ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', '*.snap', '*.min.js', '*.min.css', '**/generated/**'],
   },
   claude: {
     command: 'claude',
@@ -144,6 +152,9 @@ export const FIELDS: Field[] = [
   { path: 'hygiene.pocLinkEpics', section: 'Check details', label: 'Epics that need a pitch or POC link', help: 'One epic key per line.', type: 'list' },
   { path: 'hygiene.sandboxLabel', section: 'Check details', label: 'Sandbox label', help: 'The PR label that deploys a sandbox.', type: 'string' },
   { path: 'hygiene.sandboxLinkText', section: 'Check details', label: 'Sandbox link text', help: 'The text of the sandbox link in the bot comment, for example [Sandbox](https://...).', type: 'string' },
+
+  { path: 'effort.minutesPer100Lines', section: 'Review effort', label: 'Minutes per 100 changed lines', help: 'Review time is a few minutes, plus half a minute per file, plus this rate per 100 lines.', type: 'number', min: 1 },
+  { path: 'effort.ignorePaths', section: 'Review effort', label: 'Ignore paths', help: 'One glob per line, such as yarn.lock or **/generated/**. Matching files do not count toward review effort.', type: 'list' },
 
   { path: 'claude.command', section: 'What next', label: 'Claude command', help: 'The claude CLI, by name or full path.', type: 'string' },
   { path: 'claude.model', section: 'What next', label: 'Model', help: 'Passed to claude --model.', type: 'string' },

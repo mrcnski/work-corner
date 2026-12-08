@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 
 import type { Board } from '../core/board.ts';
 import { type Config, DEFAULT_CONFIG } from '../core/config.ts';
+import type { PrSize } from '../core/effort.ts';
 import type { Activity, Check, PullRequest } from '../core/github.ts';
 import type { Ticket } from '../core/jira.ts';
 import type { Snapshot } from '../core/model.ts';
@@ -39,6 +40,10 @@ function check(name: string, state: Check['state']): Check {
   return { name, state, url: `https://github.com/${REPO}/actions` };
 }
 
+function size(additions: number, deletions: number, files = 4): PrSize {
+  return { additions, deletions, files: Array.from({ length: files }, (_, index) => ({ path: `src/file${index}.ts`, additions: Math.round(additions / files), deletions: Math.round(deletions / files) })) };
+}
+
 function pr(now: Date, number: number, title: string, fields: Partial<PullRequest>): PullRequest {
   return {
     repo: REPO,
@@ -56,6 +61,7 @@ function pr(now: Date, number: number, title: string, fields: Partial<PullReques
     checks: [check('Unit tests', 'success'), check('Lint', 'success')],
     activity: [],
     reviewRequests: [],
+    size: size(60, 12),
     ...fields,
   };
 }
@@ -107,6 +113,7 @@ export function demoSnapshot(now: Date): Snapshot {
       pr(now, 409, 'feat: SHOP-104 validate promo codes on the server', {
         createdAt: ago(now, 9),
         reviewRequests: ['priya-s', 'jordan-k'],
+        size: size(210, 40, 6),
       }),
       pr(now, 421, 'feat: SHOP-205 rank results by recent purchases', {
         reviewDecision: 'CHANGES_REQUESTED',
@@ -127,6 +134,7 @@ export function demoSnapshot(now: Date): Snapshot {
       isDraft: false,
       createdAt: ago(now, 1),
       updatedAt: ago(now, 1),
+      size: size(70, 10, 3),
     }],
     myTickets: [
       ticket(now, 'SHOP-101', 'Save carts for later', 'In Progress'),

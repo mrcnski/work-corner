@@ -1,3 +1,5 @@
+import type { PrSize } from './effort.ts';
+
 export type CheckState = 'success' | 'failure' | 'pending' | 'skipped';
 
 export interface Check {
@@ -34,6 +36,7 @@ export interface PullRequest {
   checks: Check[];
   activity: Activity[];
   reviewRequests: string[];
+  size?: PrSize;
 }
 
 export interface ReviewRequest {
@@ -45,6 +48,7 @@ export interface ReviewRequest {
   isDraft: boolean;
   createdAt: string;
   updatedAt: string;
+  size?: PrSize;
 }
 
 // The raw shapes below cover only the fields `gh` returns that this app reads.
@@ -76,6 +80,15 @@ interface RawPullRequest {
   reviews?: { author?: { login: string } | null; state: string; submittedAt: string; body?: string }[];
   comments?: { author?: { login: string } | null; createdAt: string; body?: string }[];
   reviewRequests?: { login?: string; name?: string; slug?: string }[];
+  additions?: number;
+  deletions?: number;
+  files?: { path: string; additions: number; deletions: number }[];
+}
+
+interface RawSize {
+  additions?: number;
+  deletions?: number;
+  files?: { path: string; additions: number; deletions: number }[];
 }
 
 interface RawSearchResult {
@@ -140,6 +153,17 @@ export function parseOptionalChecks(raw: RawRequiredChecks): Map<number, Set<str
   return optional;
 }
 
+export function normalizeSize(raw: RawSize): PrSize | undefined {
+  if (raw.additions === undefined || raw.deletions === undefined) {
+    return undefined;
+  }
+  return {
+    additions: raw.additions,
+    deletions: raw.deletions,
+    files: (raw.files ?? []).map((file) => ({ path: file.path, additions: file.additions, deletions: file.deletions })),
+  };
+}
+
 export function normalizePullRequest(repo: string, raw: RawPullRequest, optionalChecks = new Set<string>()): PullRequest {
   const reviews: Activity[] = (raw.reviews ?? []).map((review) => ({
     author: review.author?.login ?? 'ghost',
@@ -174,10 +198,11 @@ export function normalizePullRequest(repo: string, raw: RawPullRequest, optional
     }),
     activity: [...reviews, ...comments].sort((a, b) => a.at.localeCompare(b.at)),
     reviewRequests: (raw.reviewRequests ?? []).map((request) => request.login ?? request.name ?? request.slug ?? '').filter(Boolean),
+    size: normalizeSize(raw),
   };
 }
 
-export function normalizeReviewRequest(raw: RawSearchResult): ReviewRequest {
+export function normalizeReviewRequest(raw: RawSearchResult, size?: PrSize): ReviewRequest {
   return {
     repo: raw.repository.nameWithOwner,
     number: raw.number,
@@ -187,7 +212,8 @@ export function normalizeReviewRequest(raw: RawSearchResult): ReviewRequest {
     isDraft: raw.isDraft ?? false,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    size,
   };
 }
 
-export type { RawPullRequest, RawRequiredChecks, RawSearchResult };
+export type { RawPullRequest, RawRequiredChecks, RawSearchResult, RawSize };
