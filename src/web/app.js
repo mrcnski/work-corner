@@ -756,7 +756,7 @@ function nextSection() {
   const form = h('form', { class: 'next-ask', onsubmit: (event) => { event.preventDefault(); askNext(); } },
     h('input', {
       id: 'next-ask', type: 'text', maxlength: 1000, value: draft, disabled: thinking,
-      placeholder: next ? 'Optional: steer the answer, or say what to change' : 'Optional: anything to focus on',
+      placeholder: next ? 'Optional: steer the answer' : 'Optional: anything to focus on',
       'aria-label': 'Optional request for Claude',
       oninput: (event) => { nextState.draft = event.target.value; },
     }),
