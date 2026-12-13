@@ -8,6 +8,7 @@ export type Tier = 'needs-you' | 'waiting' | 'hygiene';
 
 export type RuleId =
   | 'review-request'
+  | 'review-answered'
   | 'changes-requested'
   | 'new-feedback'
   | 'ci-failing'
@@ -95,16 +96,30 @@ export function testingSection(body: string, heading: string): string | null {
 const DEV_SERVER_PATTERN = /dev[- ]server|localhost|\byarn (run )?dev\b|\bnpm run dev\b/i;
 const NOTION_PATTERN = /notion\.(so|com|site)\//i;
 
+// A comment after the latest request answers it until someone asks again.
+
 function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
   return requests.map((request) => {
     const by = request.requestedBy ?? request.author;
-    return {
-      rule: 'review-request',
-      tier: 'needs-you',
+    const base = {
       label: `${request.repo.split('/')[1]} #${request.number}`,
       url: request.url,
       title: request.title,
       short: shortTitle(request.title),
+    };
+    if (request.answeredAt) {
+      return {
+        ...base,
+        rule: 'review-answered',
+        tier: 'waiting',
+        text: `You commented ${formatAge(request.answeredAt, now)} ago, waiting on ${request.author}`,
+        people: [githubPerson(request.author)],
+      };
+    }
+    return {
+      ...base,
+      rule: 'review-request',
+      tier: 'needs-you',
       text: `${by} asked for your review ${formatAge(request.requestedAt ?? request.createdAt, now)} ago`,
       people: [githubPerson(by)],
     };

@@ -50,6 +50,10 @@ export interface ReviewRequest {
 
   requestedAt?: string;
   requestedBy?: string;
+
+  // Your latest comment, when it came after the latest request.
+
+  answeredAt?: string;
 }
 
 // The raw shapes below cover only the fields `gh` returns that this app reads.
@@ -148,23 +152,27 @@ export function parseOptionalChecks(raw: RawRequiredChecks): Map<number, Set<str
 interface RawRequestTimes {
   data?: { repository?: Record<string, {
     timelineItems?: { nodes?: { createdAt?: string; actor?: { login?: string } | null; requestedReviewer?: { login?: string; slug?: string } | null }[] };
+    comments?: { nodes?: { createdAt?: string; author?: { login?: string } | null }[] };
   } | null> | null };
 }
 
 export interface RequestTime {
   at: string;
   by: string;
+  answeredAt?: string;
 }
 
 export function requestTimesQuery(repo: string, numbers: number[]): string {
   const [owner, name] = repo.split('/');
   const prs = numbers.map((number) => `pr${number}: pullRequest(number: ${number}) { timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes {
-    ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Team { slug } } } } } }`);
+    ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Team { slug } } } } }
+    comments(last: 50) { nodes { createdAt author { login } } } }`);
   return `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${prs.join('\n')} } }`;
 }
 
 // Maps each PR number to the latest request for you. A request to one of your teams counts when
-// there is none for you by name.
+// there is none for you by name. A submitted review already clears a request, but a plain comment
+// doesn't, so a comment after the request counts as your answer.
 
 export function parseRequestTimes(raw: RawRequestTimes, login: string): Map<number, RequestTime> {
   const times = new Map<number, RequestTime>();
@@ -172,9 +180,15 @@ export function parseRequestTimes(raw: RawRequestTimes, login: string): Map<numb
     const events = (pr?.timelineItems?.nodes ?? []).filter((event) => event.createdAt);
     const latest = events.findLast((event) => event.requestedReviewer?.login === login)
       ?? events.findLast((event) => event.requestedReviewer?.slug);
-    if (latest) {
-      times.set(Number(alias.slice(2)), { at: latest.createdAt!, by: latest.actor?.login ?? 'ghost' });
+    if (!latest) {
+      continue;
     }
+    const answer = (pr?.comments?.nodes ?? []).findLast((comment) => comment.author?.login === login && comment.createdAt! > latest.createdAt!);
+    times.set(Number(alias.slice(2)), {
+      at: latest.createdAt!,
+      by: latest.actor?.login ?? 'ghost',
+      ...(answer ? { answeredAt: answer.createdAt! } : {}),
+    });
   }
   return times;
 }
@@ -227,6 +241,7 @@ export function normalizeReviewRequest(raw: RawSearchResult, requested?: Request
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     ...(requested ? { requestedAt: requested.at, requestedBy: requested.by } : {}),
+    ...(requested?.answeredAt ? { answeredAt: requested.answeredAt } : {}),
   };
 }
 

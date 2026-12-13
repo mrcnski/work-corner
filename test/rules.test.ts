@@ -148,6 +148,16 @@ test('a review request shows the latest ask, not the PR age', () => {
   assert.deepEqual(flags[0]!.people?.map((person) => person.name), ['sam']);
 });
 
+test('a comment after the latest request moves it to waiting on the author', () => {
+  const flags = evaluate(makeSnapshot({
+    reviewRequests: [{
+      repo: 'acme/app', number: 9, title: 'Fix', url: 'u', author: 'pat', isDraft: false, createdAt: '2026-11-01T12:00:00Z', updatedAt: '',
+      requestedAt: '2026-11-29T12:00:00Z', requestedBy: 'sam', answeredAt: '2026-12-01T12:00:00Z',
+    }],
+  }), config, now);
+  assert.deepEqual([flags[0]!.rule, flags[0]!.tier, flags[0]!.text], ['review-answered', 'waiting', 'You commented 1 day ago, waiting on pat']);
+});
+
 test('stale work heats up at two and four times the threshold', () => {
   assert.deepEqual([5, 9, 10, 19, 20].map((days) => staleHeat(days, 5)), [1, 1, 2, 2, 3]);
 });
