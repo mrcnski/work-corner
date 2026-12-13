@@ -43,7 +43,7 @@ export async function collect(config: Config, previous: Snapshot | null = null):
     snapshot.login = await fetchLogin();
     const [prLists, reviewRequests] = await Promise.all([
       Promise.all(config.github.repos.map((repo) => fetchMyPullRequests(repo))),
-      fetchReviewRequests(config.github.repos),
+      fetchReviewRequests(config.github.repos, snapshot.login),
     ]);
     snapshot.prs = prLists.flat();
     snapshot.reviewRequests = reviewRequests;

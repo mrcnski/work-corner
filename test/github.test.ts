@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { normalizePullRequest, parseOptionalChecks, type RawPullRequest, requiredChecksQuery } from '../src/core/github.ts';
+import { normalizePullRequest, parseOptionalChecks, parseRequestTimes, type RawPullRequest, requestTimesQuery, requiredChecksQuery } from '../src/core/github.ts';
 
 const raw = JSON.parse(readFileSync(new URL('fixtures/gh-pr.json', import.meta.url), 'utf8')) as RawPullRequest;
 
@@ -45,4 +45,17 @@ test('checks that do not block merging are marked optional', () => {
     statusCheckRollup: [{ name: 'WDIO', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'Test', status: 'COMPLETED', conclusion: 'FAILURE' }],
   }, optional.get(7));
   assert.deepEqual(pr.checks.map((check) => [check.name, check.required]), [['WDIO', false], ['Test', true]]);
+});
+
+test('the latest request for you wins, and a team request counts when none names you', () => {
+  const event = (createdAt: string, actor: string, reviewer: { login?: string; slug?: string }) => ({ createdAt, actor: { login: actor }, requestedReviewer: reviewer });
+  const times = parseRequestTimes({ data: { repository: {
+    pr5: { timelineItems: { nodes: [event('2026-12-01T00:00:00Z', 'pat', { login: 'me' }), event('2026-12-02T00:00:00Z', 'pat', { login: 'other' }), event('2026-12-03T00:00:00Z', 'sam', { login: 'me' })] } },
+    pr6: { timelineItems: { nodes: [event('2026-12-04T00:00:00Z', 'pat', { slug: 'web' })] } },
+    pr7: { timelineItems: { nodes: [] } },
+  } } }, 'me');
+  assert.deepEqual(times.get(5), { at: '2026-12-03T00:00:00Z', by: 'sam' });
+  assert.deepEqual(times.get(6), { at: '2026-12-04T00:00:00Z', by: 'pat' });
+  assert.equal(times.has(7), false);
+  assert.match(requestTimesQuery('acme/app', [5, 6]), /pr5: pullRequest\(number: 5\)[\s\S]*pr6: pullRequest\(number: 6\)/);
 });

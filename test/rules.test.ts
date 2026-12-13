@@ -137,6 +137,17 @@ test('review requests need me', () => {
   assert.equal(flags[0]!.title, 'Fix');
 });
 
+test('a review request shows the latest ask, not the PR age', () => {
+  const flags = evaluate(makeSnapshot({
+    reviewRequests: [{
+      repo: 'acme/app', number: 9, title: 'Fix', url: 'u', author: 'pat', isDraft: false, createdAt: '2026-11-01T12:00:00Z', updatedAt: '',
+      requestedAt: '2026-12-01T12:00:00Z', requestedBy: 'sam',
+    }],
+  }), config, now);
+  assert.equal(flags[0]!.text, 'sam asked for your review 1 day ago');
+  assert.deepEqual(flags[0]!.people?.map((person) => person.name), ['sam']);
+});
+
 test('stale work heats up at two and four times the threshold', () => {
   assert.deepEqual([5, 9, 10, 19, 20].map((days) => staleHeat(days, 5)), [1, 1, 2, 2, 3]);
 });

@@ -2,11 +2,15 @@ import {
   normalizePullRequest,
   normalizeReviewRequest,
   parseOptionalChecks,
+  parseRequestTimes,
   type PullRequest,
   type RawPullRequest,
+  type RawRequestTimes,
   type RawRequiredChecks,
   type RawSearchResult,
+  type RequestTime,
   type ReviewRequest,
+  requestTimesQuery,
   requiredChecksQuery,
 } from '../core/github.ts';
 import { run } from './run.ts';
@@ -45,7 +49,7 @@ async function fetchOptionalChecks(repo: string, numbers: number[]): Promise<Map
 
 // Scoped to the configured repos, so stale requests from old projects stay out.
 
-export async function fetchReviewRequests(repos: string[]): Promise<ReviewRequest[]> {
+export async function fetchReviewRequests(repos: string[], login: string): Promise<ReviewRequest[]> {
   if (repos.length === 0) {
     return [];
   }
@@ -54,5 +58,20 @@ export async function fetchReviewRequests(repos: string[]): Promise<ReviewReques
     ...repos.flatMap((repo) => ['--repo', repo]),
     '--json', 'number,title,url,author,isDraft,createdAt,updatedAt,repository',
   ]);
-  return (JSON.parse(stdout) as RawSearchResult[]).map(normalizeReviewRequest);
+  const raws = JSON.parse(stdout) as RawSearchResult[];
+  const byRepo = Map.groupBy(raws, (raw) => raw.repository.nameWithOwner);
+  const times = new Map((await Promise.all([...byRepo].map(async ([repo, list]) =>
+    [repo, await fetchRequestTimes(repo, list.map((raw) => raw.number), login)] as const))));
+  return raws.map((raw) => normalizeReviewRequest(raw, times.get(raw.repository.nameWithOwner)?.get(raw.number)));
+}
+
+// The search can't say when you were asked. Without this, a request shows the PR's age instead.
+
+async function fetchRequestTimes(repo: string, numbers: number[], login: string): Promise<Map<number, RequestTime>> {
+  try {
+    const stdout = await run('gh', ['api', 'graphql', '-f', `query=${requestTimesQuery(repo, numbers)}`]);
+    return parseRequestTimes(JSON.parse(stdout) as RawRequestTimes, login);
+  } catch {
+    return new Map();
+  }
 }

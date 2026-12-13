@@ -45,6 +45,11 @@ export interface ReviewRequest {
   isDraft: boolean;
   createdAt: string;
   updatedAt: string;
+
+  // When and by whom you were last asked. Missing when the lookup failed or in older caches.
+
+  requestedAt?: string;
+  requestedBy?: string;
 }
 
 // The raw shapes below cover only the fields `gh` returns that this app reads.
@@ -140,6 +145,40 @@ export function parseOptionalChecks(raw: RawRequiredChecks): Map<number, Set<str
   return optional;
 }
 
+interface RawRequestTimes {
+  data?: { repository?: Record<string, {
+    timelineItems?: { nodes?: { createdAt?: string; actor?: { login?: string } | null; requestedReviewer?: { login?: string; slug?: string } | null }[] };
+  } | null> | null };
+}
+
+export interface RequestTime {
+  at: string;
+  by: string;
+}
+
+export function requestTimesQuery(repo: string, numbers: number[]): string {
+  const [owner, name] = repo.split('/');
+  const prs = numbers.map((number) => `pr${number}: pullRequest(number: ${number}) { timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes {
+    ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Team { slug } } } } } }`);
+  return `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${prs.join('\n')} } }`;
+}
+
+// Maps each PR number to the latest request for you. A request to one of your teams counts when
+// there is none for you by name.
+
+export function parseRequestTimes(raw: RawRequestTimes, login: string): Map<number, RequestTime> {
+  const times = new Map<number, RequestTime>();
+  for (const [alias, pr] of Object.entries(raw.data?.repository ?? {})) {
+    const events = (pr?.timelineItems?.nodes ?? []).filter((event) => event.createdAt);
+    const latest = events.findLast((event) => event.requestedReviewer?.login === login)
+      ?? events.findLast((event) => event.requestedReviewer?.slug);
+    if (latest) {
+      times.set(Number(alias.slice(2)), { at: latest.createdAt!, by: latest.actor?.login ?? 'ghost' });
+    }
+  }
+  return times;
+}
+
 export function normalizePullRequest(repo: string, raw: RawPullRequest, optionalChecks = new Set<string>()): PullRequest {
   const reviews: Activity[] = (raw.reviews ?? []).map((review) => ({
     author: review.author?.login ?? 'ghost',
@@ -177,7 +216,7 @@ export function normalizePullRequest(repo: string, raw: RawPullRequest, optional
   };
 }
 
-export function normalizeReviewRequest(raw: RawSearchResult): ReviewRequest {
+export function normalizeReviewRequest(raw: RawSearchResult, requested?: RequestTime): ReviewRequest {
   return {
     repo: raw.repository.nameWithOwner,
     number: raw.number,
@@ -187,7 +226,8 @@ export function normalizeReviewRequest(raw: RawSearchResult): ReviewRequest {
     isDraft: raw.isDraft ?? false,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    ...(requested ? { requestedAt: requested.at, requestedBy: requested.by } : {}),
   };
 }
 
-export type { RawPullRequest, RawRequiredChecks, RawSearchResult };
+export type { RawPullRequest, RawRequestTimes, RawRequiredChecks, RawSearchResult };

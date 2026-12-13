@@ -96,16 +96,19 @@ const DEV_SERVER_PATTERN = /dev[- ]server|localhost|\byarn (run )?dev\b|\bnpm ru
 const NOTION_PATTERN = /notion\.(so|com|site)\//i;
 
 function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
-  return requests.map((request) => ({
-    rule: 'review-request',
-    tier: 'needs-you',
-    label: `${request.repo.split('/')[1]} #${request.number}`,
-    url: request.url,
-    title: request.title,
-    short: shortTitle(request.title),
-    text: `${request.author} asked for your review ${formatAge(request.createdAt, now)} ago`,
-    people: [githubPerson(request.author)],
-  }));
+  return requests.map((request) => {
+    const by = request.requestedBy ?? request.author;
+    return {
+      rule: 'review-request',
+      tier: 'needs-you',
+      label: `${request.repo.split('/')[1]} #${request.number}`,
+      url: request.url,
+      title: request.title,
+      short: shortTitle(request.title),
+      text: `${by} asked for your review ${formatAge(request.requestedAt ?? request.createdAt, now)} ago`,
+      people: [githubPerson(by)],
+    };
+  });
 }
 
 function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapshot, config: Config, now: Date): Flag[] {
