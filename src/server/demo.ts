@@ -118,6 +118,14 @@ export function demoSnapshot(now: Date): Snapshot {
         body: 'Bumps the runner and fixes the two tests it broke.',
       }),
     ],
+    mergedPrs: [{
+      repo: REPO,
+      number: 417,
+      title: 'feat: SHOP-103 remember the shipping address',
+      url: `https://github.com/${REPO}/pull/417`,
+      headRefName: 'feature/SHOP-103-remember-address',
+      mergedAt: ago(now, 2),
+    }],
     reviewRequests: [{
       repo: REPO,
       number: 430,
@@ -131,6 +139,7 @@ export function demoSnapshot(now: Date): Snapshot {
     myTickets: [
       ticket(now, 'SHOP-101', 'Save carts for later', 'In Progress'),
       ticket(now, 'SHOP-102', 'Show delivery estimates on the cart page', 'In Review'),
+      ticket(now, 'SHOP-103', 'Remember the shipping address', 'In Progress'),
       ticket(now, 'SHOP-104', 'Validate promo codes on the server', 'QA', { assignee: 'Priya Shah', assignedToMe: false }),
       ticket(now, 'SHOP-205', 'Rank results by recent purchases', 'In Review', { epic: SEARCH }),
       ticket(now, 'SHOP-207', 'Tolerate typos in short queries', 'To Do', { epic: SEARCH, updatedAt: ago(now, 17) }),

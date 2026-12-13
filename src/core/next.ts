@@ -62,6 +62,7 @@ export function describeBoard(board: Board, todos: Todo[] = []): string {
         const ci = failing > 0 ? `, ${failing} failing checks` : '';
         return `#${pr.number} "${pr.title}" (${state}${ci})`;
       });
+      prs.push(...(item.merged ?? []).map((pr) => `#${pr.number} "${pr.title}" (merged ${pr.mergedAt.slice(0, 10)})`));
       lines.push(`- ${ticket}${prs.length > 0 ? `: ${prs.join('; ')}` : ''}`);
     }
   }

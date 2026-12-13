@@ -14,7 +14,7 @@ you ask, Claude.
   follows the time of day, and the monitor spins while data refreshes.
 - **What next:** on request, Claude reads the board and suggests your next three things. You can add a request or feedback when asking, and page through past answers with the arrows or ← and →.
 - **Needs you:** your own to-dos, review requests, requested changes, unanswered feedback, failing
-  checks, tickets that disagree with their PRs, and stale work that warms from amber to red as it
+  checks, tickets that disagree with their PRs or were left behind by a merged one, and stale work that warms from amber to red as it
   ages. Hide any reason with a click. To-dos are saved in `~/.config/work-corner/todos.json`.
 - **Waiting on others:** PRs in review, tickets in QA, and review requests you answered with a comment, with who has them.
 - **Your work:** tickets grouped by epic, each with a progress track and its PRs, review state,

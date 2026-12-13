@@ -1,5 +1,5 @@
 import type { Config } from './config.ts';
-import type { PullRequest, ReviewRequest } from './github.ts';
+import type { MergedPr, PullRequest, ReviewRequest } from './github.ts';
 import type { Ticket } from './jira.ts';
 import { findSandboxUrl, githubPerson, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
 import { formatAge, workdaysBetween } from './time.ts';
@@ -198,7 +198,7 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   return flags;
 }
 
-function ticketFlags(ticket: Ticket, hasPr: boolean, config: Config, now: Date): Flag[] {
+function ticketFlags(ticket: Ticket, hasPr: boolean, merged: MergedPr | undefined, config: Config, now: Date): Flag[] {
   const flags: Flag[] = [];
   const flag = (rule: RuleId, tier: Tier, text: string, extra: Pick<Flag, 'heat' | 'people'> = {}): void => {
     flags.push({ rule, tier, label: ticket.key, url: ticket.url, title: ticket.summary, short: { tags: [], text: ticket.summary }, text, ...extra });
@@ -208,6 +208,16 @@ function ticketFlags(ticket: Ticket, hasPr: boolean, config: Config, now: Date):
     flag('in-qa', 'waiting', `${ticket.status}${other ? ` with ${other}` : ''}, updated ${formatAge(ticket.updatedAt, now)} ago`, {
       people: other ? [{ name: other, avatarUrl: ticket.assigneeAvatar }] : [],
     });
+    return flags;
+  }
+
+  // A merged PR with no open one left means the work is done, so a ticket still before QA was
+  // left behind. That matters more than the ticket going quiet.
+
+  const { inDev, inReview } = config.statuses;
+  if (config.checks.ticketPrMismatch && !hasPr && merged && ticket.statusCategory !== 'done'
+    && (inDev.includes(ticket.status) || inReview.includes(ticket.status))) {
+    flag('ticket-pr-mismatch', 'needs-you', `#${merged.number} merged ${formatAge(merged.mergedAt, now)} ago, but ${ticket.key} is still ${ticket.status}`);
     return flags;
   }
 
@@ -223,9 +233,13 @@ function ticketFlags(ticket: Ticket, hasPr: boolean, config: Config, now: Date):
 export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] {
   const tickets = new Map(snapshot.myTickets.map((ticket) => [ticket.key, ticket]));
   const keysWithPr = new Set(snapshot.prs.flatMap((pr) => prKeys(pr)));
+  const latestMerged = new Map<string, MergedPr>();
+  for (const pr of [...(snapshot.mergedPrs ?? [])].sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))) {
+    prKeys(pr).forEach((key) => latestMerged.set(key, pr));
+  }
   return [
     ...reviewRequestFlags(snapshot.reviewRequests, now),
     ...snapshot.prs.flatMap((pr) => prFlags(pr, tickets, snapshot, config, now)),
-    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, keysWithPr.has(ticket.key), config, now)),
+    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, keysWithPr.has(ticket.key), latestMerged.get(ticket.key), config, now)),
   ];
 }

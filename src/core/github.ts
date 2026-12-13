@@ -36,6 +36,17 @@ export interface PullRequest {
   reviewRequests: string[];
 }
 
+// A PR of yours that merged recently. Only its ticket keys and merge time matter.
+
+export interface MergedPr {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  headRefName: string;
+  mergedAt: string;
+}
+
 export interface ReviewRequest {
   repo: string;
   number: number;

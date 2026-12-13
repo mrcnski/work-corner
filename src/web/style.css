@@ -8,6 +8,7 @@
   --good: #1a7f37;
   --bad: #cf222e;
   --warn: #9a6700;
+  --merged: #8250df;
   --pill: #eef0f3;
   color-scheme: light dark;
 }
@@ -23,6 +24,7 @@
     --good: #57c77a;
     --bad: #f47067;
     --warn: #d4a72c;
+    --merged: #a371f7;
     --pill: #2a2f35;
   }
 }
@@ -425,6 +427,14 @@ ul {
   border-radius: 10px;
   background: var(--pill);
   font-size: 12px;
+}
+
+.pill.merged {
+  color: var(--merged);
+}
+
+.pr.merged .title {
+  color: var(--muted);
 }
 
 .pill.good,

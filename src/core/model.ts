@@ -1,5 +1,5 @@
 import type { Config } from './config.ts';
-import type { Check, PullRequest, ReviewRequest } from './github.ts';
+import type { Check, MergedPr, PullRequest, ReviewRequest } from './github.ts';
 import { extractKeys, type Ticket } from './jira.ts';
 
 export interface SourceError {
@@ -14,6 +14,10 @@ export interface Snapshot {
   fetchedAt: string;
   login: string;
   prs: PullRequest[];
+
+  // Missing in caches from before merged PRs were fetched.
+
+  mergedPrs?: MergedPr[];
   reviewRequests: ReviewRequest[];
   myTickets: Ticket[];
   teamTickets: Ticket[];
@@ -47,10 +51,19 @@ export interface PrView {
   sandboxUrl: string | null;
 }
 
+export interface MergedView {
+  number: number;
+  title: string;
+  short: ShortTitle;
+  url: string;
+  mergedAt: string;
+}
+
 export interface WorkItem {
   ticket: Ticket | null;
   stage: Stage | null;
   prs: PrView[];
+  merged: MergedView[];
 }
 
 // Where a ticket is on its way to done: 0 in development, 1 in review, 2 in QA, 3 done.
@@ -174,15 +187,22 @@ function epicUrl(site: string, key: string): string {
 export function linkWork(snapshot: Snapshot, config: Config): WorkGroup[] {
   const items = new Map<string, WorkItem>();
   for (const ticket of snapshot.myTickets) {
-    items.set(ticket.key, { ticket, stage: ticketStage(ticket, config), prs: [] });
+    items.set(ticket.key, { ticket, stage: ticketStage(ticket, config), prs: [], merged: [] });
   }
   for (const pr of snapshot.prs) {
     const view = toPrView(pr, config);
     const linked = prKeys(pr).map((key) => items.get(key)).filter((item) => item !== undefined);
     if (linked.length === 0) {
-      items.set(`${pr.repo}#${pr.number}`, { ticket: null, stage: null, prs: [view] });
+      items.set(`${pr.repo}#${pr.number}`, { ticket: null, stage: null, prs: [view], merged: [] });
     }
     linked.forEach((item) => item.prs.push(view));
+  }
+
+  // A merged PR only joins a ticket you already have. On its own it's finished work.
+
+  for (const pr of snapshot.mergedPrs ?? []) {
+    const view = { number: pr.number, title: pr.title, short: shortTitle(pr.title), url: pr.url, mergedAt: pr.mergedAt };
+    prKeys(pr).forEach((key) => items.get(key)?.merged.push(view));
   }
 
   const groups = new Map<string, WorkGroup>();

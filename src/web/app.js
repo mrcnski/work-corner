@@ -349,6 +349,13 @@ function prChip(pr, flagsByUrl) {
     markers([pr.url], flagsByUrl));
 }
 
+function mergedChip(pr) {
+  return h('div', { class: 'pr merged' },
+    link(pr.url, `#${pr.number}`, { class: 'ref', title: pr.title }),
+    titleLine(pr.short, pr.title),
+    h('span', { class: 'pill merged', title: new Date(pr.mergedAt).toLocaleString() }, 'Merged'));
+}
+
 const STAGES = ['Dev', 'Review', 'QA', 'Ready to merge', 'Done'];
 const STOPS = [0, 1, 2, 4];
 
@@ -368,6 +375,7 @@ function stageTrack(stage, status) {
 
 function itemRow(item, flagsByUrl) {
   const { ticket, stage, prs } = item;
+  const merged = item.merged ?? [];
   const title = ticket
     ? h('div', { class: 'ticket' },
       link(ticket.url, ticket.key, { class: 'ref' }),
@@ -379,7 +387,9 @@ function itemRow(item, flagsByUrl) {
 
   // A PR with no ticket is the whole item, so it sits flush instead of under an empty title.
 
-  return h('li', { class: 'item' }, title, prs.length > 0 && h('div', { class: title ? 'prs' : 'prs solo' }, prs.map((pr) => prChip(pr, flagsByUrl))));
+  return h('li', { class: 'item' }, title, prs.length + merged.length > 0 && h('div', { class: title ? 'prs' : 'prs solo' },
+    prs.map((pr) => prChip(pr, flagsByUrl)),
+    merged.map(mergedChip)));
 }
 
 function groupCard(group, flagsByUrl) {
@@ -402,7 +412,7 @@ function refIndex() {
       if (item.ticket) {
         index.set(item.ticket.key, { url: item.ticket.url, title: item.ticket.summary });
       }
-      for (const pr of item.prs) {
+      for (const pr of [...item.prs, ...(item.merged ?? [])]) {
         index.set(`#${pr.number}`, { url: pr.url, title: pr.title });
       }
     }

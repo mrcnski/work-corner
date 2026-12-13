@@ -21,6 +21,18 @@ test('PRs attach to the tickets their title or branch names', () => {
   ]);
 });
 
+test('a merged PR joins its ticket, and one with no known ticket is left out', () => {
+  const groups = linkWork(makeSnapshot({
+    myTickets: [makeTicket({ key: 'ABC-1' })],
+    mergedPrs: [
+      { repo: 'acme/app', number: 5, title: 'fix: ABC-1 done', url: 'u5', headRefName: 'x', mergedAt: '2026-11-30T12:00:00Z' },
+      { repo: 'acme/app', number: 6, title: 'chore: tidy', url: 'u6', headRefName: 'y', mergedAt: '2026-11-30T12:00:00Z' },
+    ],
+  }), config);
+  const items = groups.flatMap((group) => group.items);
+  assert.deepEqual(items.map((item) => [item.ticket?.key, item.merged.map((pr) => pr.number)]), [['ABC-1', [5]]]);
+});
+
 test('a PR naming no known ticket becomes its own item in the no-epic group, which sorts last', () => {
   const groups = linkWork(makeSnapshot({
     myTickets: [makeTicket()],

@@ -1,4 +1,5 @@
 import {
+  type MergedPr,
   normalizePullRequest,
   normalizeReviewRequest,
   parseOptionalChecks,
@@ -31,6 +32,21 @@ export async function fetchMyPullRequests(repo: string): Promise<PullRequest[]> 
   const raws = JSON.parse(stdout) as RawPullRequest[];
   const optional = await fetchOptionalChecks(repo, raws.map((raw) => raw.number));
   return raws.map((raw) => normalizePullRequest(repo, raw, optional.get(raw.number)));
+}
+
+// Recently merged PRs only show whether a ticket was left behind, so a failed lookup returns none.
+
+export async function fetchMyMergedPullRequests(repo: string, since: Date): Promise<MergedPr[]> {
+  try {
+    const stdout = await run('gh', [
+      'pr', 'list', '--repo', repo, '--author', '@me', '--state', 'merged', '--limit', '50',
+      '--search', `merged:>=${since.toISOString().slice(0, 10)}`,
+      '--json', 'number,title,url,headRefName,mergedAt',
+    ]);
+    return (JSON.parse(stdout) as Omit<MergedPr, 'repo'>[]).map((pr) => ({ repo, ...pr }));
+  } catch {
+    return [];
+  }
 }
 
 // Without this, every check counts as required, so a failed lookup only loses detail.

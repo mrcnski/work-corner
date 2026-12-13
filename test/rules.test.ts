@@ -161,3 +161,25 @@ test('a comment after the latest request moves it to waiting on the author', () 
 test('stale work heats up at two and four times the threshold', () => {
   assert.deepEqual([5, 9, 10, 19, 20].map((days) => staleHeat(days, 5)), [1, 1, 2, 2, 3]);
 });
+
+const merged = (number: number, title: string, mergedAt: string) => ({ repo: 'acme/app', number, title, url: `https://github.com/acme/app/pull/${number}`, headRefName: 'x', mergedAt });
+
+test('a merged PR flags its ticket when the ticket is still in development or review', () => {
+  const flags = evaluate(makeSnapshot({
+    myTickets: [makeTicket({ key: 'ABC-1' }), makeTicket({ key: 'ABC-2', status: 'Code Review' }), makeTicket({ key: 'ABC-3', status: 'QA' })],
+    mergedPrs: [merged(7, 'fix: ABC-1 old', '2026-11-20T12:00:00Z'), merged(8, 'fix: ABC-1 new', '2026-11-30T12:00:00Z'), merged(9, 'fix: ABC-2 b', '2026-11-30T12:00:00Z'), merged(10, 'fix: ABC-3 c', '2026-11-30T12:00:00Z')],
+  }), makeConfig({ statuses: { inDev: ['In Progress'], inReview: ['Code Review'], inQa: [], readyToMerge: [] } }), now);
+  assert.deepEqual(flags.map((flag) => [flag.label, flag.rule, flag.text]), [
+    ['ABC-1', 'ticket-pr-mismatch', '#8 merged 2 days ago, but ABC-1 is still In Progress'],
+    ['ABC-2', 'ticket-pr-mismatch', '#9 merged 2 days ago, but ABC-2 is still Code Review'],
+  ]);
+});
+
+test('a merged PR does not flag a ticket that still has an open PR', () => {
+  const flags = evaluate(makeSnapshot({
+    myTickets: [makeTicket({ key: 'ABC-1' })],
+    prs: [makePr({ number: 2, title: 'feat: ABC-1 more', body: goodBody })],
+    mergedPrs: [merged(1, 'feat: ABC-1 first', '2026-11-30T12:00:00Z')],
+  }), config, now);
+  assert.equal(flags.some((flag) => flag.label === 'ABC-1'), false);
+});
