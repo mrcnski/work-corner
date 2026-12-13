@@ -54,3 +54,22 @@ test('a request comes with the previous answer, and is left out when empty', () 
   assert.match(asked, /<request>\nShorter, please\.\n<\/request>/);
   assert.doesNotMatch(nextPrompt(board, now, ''), /<request>|<previous>/);
 });
+
+test('each PR carries the latest comments and approvals GitHub no longer counts', () => {
+  const said = (author: string, at: string, body: string, kind: 'comment' | 'review' = 'comment', state?: string) => ({ author, at, kind, state, body });
+  const text = describeBoard(buildBoard(makeSnapshot({
+    login: 'me',
+    myTickets: [makeTicket()],
+    prs: [makePr({
+      reviewDecision: 'REVIEW_REQUIRED',
+      activity: [
+        said('rev', '2026-10-22T00:00:00Z', '', 'review', 'APPROVED'),
+        said('rev', '2026-10-23T00:00:00Z', 'Looks fine.'),
+        said('me', '2026-10-26T00:00:00Z', 'Putting this\non hold for now.'),
+        said('deploy[bot]', '2026-10-27T00:00:00Z', 'Deployed.'),
+      ],
+    })],
+  }), makeConfig(), [], now));
+  assert.match(text, /\(review required, approved before by rev\)\n  - Latest from rev on #1 \(2026-10-23\): "Looks fine\."\n  - My latest comment on #1 \(2026-10-26\): "Putting this on hold for now\."/);
+  assert.doesNotMatch(text, /Deployed/);
+});

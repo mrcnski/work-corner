@@ -49,6 +49,21 @@ export interface PrView {
   failedChecks: Check[];
   pendingChecks: number;
   sandboxUrl: string | null;
+
+  // The latest word from you and from anyone else, so the prompt can see a PR put on hold.
+
+  latestComments: PrComment[];
+
+  // People whose approval GitHub no longer counts toward merging.
+
+  approvedBefore: string[];
+}
+
+export interface PrComment {
+  author: string;
+  at: string;
+  body: string;
+  mine: boolean;
 }
 
 export interface MergedView {
@@ -130,7 +145,36 @@ export function findSandboxUrl(pr: PullRequest, linkText: string): string | null
   return found;
 }
 
-export function toPrView(pr: PullRequest, config: Config): PrView {
+export function isIgnoredAuthor(login: string, config: Config): boolean {
+  return login.endsWith('[bot]') || config.github.ignoreAuthors.includes(login);
+}
+
+const COMMENT_LIMIT = 300;
+
+function clip(body: string): string {
+  const text = body.replace(/\s+/g, ' ').trim();
+  return text.length > COMMENT_LIMIT ? `${text.slice(0, COMMENT_LIMIT - 1)}…` : text;
+}
+
+function latestComments(pr: PullRequest, login: string, config: Config): PrComment[] {
+  const spoken = pr.activity.filter((item) => item.body.trim() && !isIgnoredAuthor(item.author, config));
+  const mine = spoken.findLast((item) => item.author === login);
+  const other = spoken.findLast((item) => item.author !== login);
+  return [mine, other]
+    .filter((item) => item !== undefined)
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .map((item) => ({ author: item.author, at: item.at, body: clip(item.body), mine: item.author === login }));
+}
+
+function approvedBefore(pr: PullRequest, login: string): string[] {
+  if (pr.reviewDecision === 'APPROVED') {
+    return [];
+  }
+  const approvers = pr.activity.filter((item) => item.kind === 'review' && item.state === 'APPROVED' && item.author !== login);
+  return [...new Set(approvers.map((item) => item.author))];
+}
+
+export function toPrView(pr: PullRequest, config: Config, login = ''): PrView {
   return {
     repo: pr.repo,
     number: pr.number,
@@ -144,6 +188,8 @@ export function toPrView(pr: PullRequest, config: Config): PrView {
     failedChecks: pr.checks.filter((check) => check.state === 'failure'),
     pendingChecks: pr.checks.filter((check) => check.state === 'pending').length,
     sandboxUrl: findSandboxUrl(pr, config.hygiene.sandboxLinkText),
+    latestComments: latestComments(pr, login, config),
+    approvedBefore: approvedBefore(pr, login),
   };
 }
 
@@ -190,7 +236,7 @@ export function linkWork(snapshot: Snapshot, config: Config): WorkGroup[] {
     items.set(ticket.key, { ticket, stage: ticketStage(ticket, config), prs: [], merged: [] });
   }
   for (const pr of snapshot.prs) {
-    const view = toPrView(pr, config);
+    const view = toPrView(pr, config, snapshot.login);
     const linked = prKeys(pr).map((key) => items.get(key)).filter((item) => item !== undefined);
     if (linked.length === 0) {
       items.set(`${pr.repo}#${pr.number}`, { ticket: null, stage: null, prs: [view], merged: [] });

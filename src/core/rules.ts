@@ -1,7 +1,7 @@
 import type { Config } from './config.ts';
 import type { MergedPr, PullRequest, ReviewRequest } from './github.ts';
 import type { Ticket } from './jira.ts';
-import { findSandboxUrl, githubPerson, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
+import { findSandboxUrl, githubPerson, isIgnoredAuthor, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
 import { formatAge, workdaysBetween } from './time.ts';
 
 export type Tier = 'needs-you' | 'waiting' | 'hygiene';
@@ -44,10 +44,6 @@ export function staleHeat(days: number, threshold: number): Heat {
 
 function prLabel(pr: { repo: string; number: number }): string {
   return `#${pr.number}`;
-}
-
-function isIgnoredAuthor(login: string, config: Config): boolean {
-  return login.endsWith('[bot]') || config.github.ignoreAuthors.includes(login);
 }
 
 // Feedback is unanswered when someone else spoke after my last comment or review. Approvals ask
