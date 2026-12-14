@@ -38,6 +38,13 @@ test('a PR that needs me is not also listed as waiting', () => {
   assert.match(describeBoard(failing), /## Waiting on others\n\n/);
 });
 
+test('a PR whose only "Needs me" line is left out still shows as waiting', () => {
+  const optional = buildBoard(makeSnapshot({
+    prs: [makePr({ reviewRequests: ['rev'], checks: [{ name: 'Analysis', state: 'failure', url: '', required: false }] })],
+  }), makeConfig(), [], now);
+  assert.match(describeBoard(optional), /## Waiting on others\n- #1 .*In review with rev/);
+});
+
 test('failing checks that do not block merging are left out', () => {
   const optional = buildBoard(makeSnapshot({
     myTickets: [makeTicket()],

@@ -34,7 +34,10 @@ export function describeBoard(board: Board, todos: Todo[] = []): string {
       }
     }
   };
-  const needUrls = new Set(board.flags.filter((flag) => flag.tier === 'needs-you').map((flag) => flag.url));
+
+  // Only a "Needs me" line that gets printed keeps the PR out of "Waiting on others".
+
+  const needUrls = new Set(board.flags.filter((flag) => flag.tier === 'needs-you' && flagLine(flag)).map((flag) => flag.url));
   const flags = (tier: string) => board.flags.filter((flag) => flag.tier === tier && !(tier === 'waiting' && needUrls.has(flag.url)));
   const open = todos.filter((todo) => !todo.done);
   if (open.length > 0) {
