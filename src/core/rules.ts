@@ -159,8 +159,11 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
 
   // Every PR awaiting review gets this row, even with other flags. The page and the prompt drop it
   // when the PR already shows under "Needs you", so a hidden reason doesn't hide the PR.
+  // A PR whose base branch has no protection, such as one stacked on another PR, has no review
+  // decision, so a pending request counts too.
 
-  if (!pr.isDraft && pr.reviewDecision === 'REVIEW_REQUIRED') {
+  const awaitingReview = pr.reviewDecision === 'REVIEW_REQUIRED' || (pr.reviewDecision === '' && pr.reviewRequests.length > 0);
+  if (!pr.isDraft && awaitingReview) {
     const who = pr.reviewRequests.length > 0 ? ` with ${pr.reviewRequests.join(', ')}` : '';
     flag('in-review', 'waiting', `In review${who}, open ${formatAge(pr.createdAt, now)}`, { people: pr.reviewRequests.map(githubPerson) });
   }

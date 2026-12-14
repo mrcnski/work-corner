@@ -52,6 +52,12 @@ test('a clean PR in review only waits', () => {
   assert.deepEqual(rules(makeSnapshot({ prs: [makePr({ body: goodBody, reviewRequests: ['rev'] })] })), ['#1 in-review']);
 });
 
+test('a PR with no review decision, as when stacked on another PR, waits while a review is requested', () => {
+  const pr = (reviewRequests: string[]) => makePr({ body: goodBody, reviewDecision: '', reviewRequests });
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr(['rev'])] })), ['#1 in-review']);
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr([])] })), []);
+});
+
 test('failing checks and requested changes need me, and the PR is not listed as waiting', () => {
   const pr = makePr({
     body: goodBody,
