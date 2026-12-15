@@ -10,6 +10,7 @@ export type RuleId =
   | 'review-request'
   | 'review-answered'
   | 'changes-requested'
+  | 'approved'
   | 'new-feedback'
   | 'ci-failing'
   | 'ticket-pr-mismatch'
@@ -141,15 +142,31 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   }
 
   const linked = prKeys(pr).map((key) => tickets.get(key)).filter((ticket) => ticket !== undefined);
+  let approvalFlagged = false;
   if (config.checks.ticketPrMismatch) {
     for (const ticket of linked) {
       if (pr.reviewDecision === 'APPROVED' && config.statuses.inDev.includes(ticket.status)) {
         flag('ticket-pr-mismatch', 'needs-you', `PR is approved but ${ticket.key} is still ${ticket.status}`);
+        approvalFlagged = true;
       }
       if (ticket.statusCategory === 'done') {
         flag('ticket-pr-mismatch', 'needs-you', `${ticket.key} is ${ticket.status} but this PR is still open`);
       }
     }
+  }
+
+  // An approval hands the PR back to me, to move the ticket on or to merge. While QA has the
+  // ticket, its own flag says so and this one stays quiet.
+
+  const withQa = linked.some((ticket) => config.statuses.inQa.includes(ticket.status));
+  if (pr.reviewDecision === 'APPROVED' && !approvalFlagged && !withQa) {
+    const approvers = [...new Set(pr.activity
+      .filter((item) => item.kind === 'review' && item.state === 'APPROVED' && item.author !== snapshot.login)
+      .map((item) => item.author))];
+    const by = approvers.length > 0 ? ` by ${approvers.join(', ')}` : '';
+    const inReview = linked.find((ticket) => config.statuses.inReview.includes(ticket.status));
+    const ticket = inReview ? `, and ${inReview.key} is still ${inReview.status}` : '';
+    flag('approved', 'needs-you', `Approved${by}${ticket}`, { people: approvers.map(githubPerson) });
   }
 
   const staleDays = workdaysBetween(new Date(pr.updatedAt), now);

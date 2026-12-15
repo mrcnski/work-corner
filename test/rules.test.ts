@@ -85,6 +85,14 @@ test('an approved PR on a ticket still in development is a mismatch', () => {
   assert.deepEqual(rules(snapshot), ['#1 ticket-pr-mismatch']);
 });
 
+test('an approved PR comes back to me, naming who approved and a ticket still in review', () => {
+  const approval = { kind: 'review' as const, author: 'rev', state: 'APPROVED', at: '2026-12-01T12:00:00Z', body: '' };
+  const pr = makePr({ body: goodBody, reviewDecision: 'APPROVED', activity: [approval] });
+  const flags = evaluate(makeSnapshot({ myTickets: [makeTicket({ status: 'Code Review' })], prs: [pr] }), config, now);
+  assert.deepEqual(flags.map((flag) => [flag.rule, flag.tier, flag.text]), [['approved', 'needs-you', 'Approved by rev, and ABC-1 is still Code Review']]);
+  assert.deepEqual(rules(makeSnapshot({ myTickets: [makeTicket({ status: 'QA' })], prs: [pr] })), ['ABC-1 in-qa']);
+});
+
 test('stale PRs and stale PR-less tickets need me, but tickets with PRs are judged by the PR', () => {
   const old = '2026-11-20T12:00:00Z';
   const snapshot = makeSnapshot({

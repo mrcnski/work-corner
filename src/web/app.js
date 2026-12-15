@@ -197,6 +197,7 @@ const REASONS = {
   todo: 'To-dos',
   'review-request': 'Review requests',
   'changes-requested': 'Changes requested',
+  approved: 'Approved',
   'new-feedback': 'New feedback',
   'ci-failing': 'Failing checks',
   'ticket-pr-mismatch': 'Ticket and PR disagree',
