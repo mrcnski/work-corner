@@ -26,6 +26,7 @@ export interface Config {
   checks: {
     stale: boolean;
     ticketPrMismatch: boolean;
+    ticketUnclaimed: boolean;
     testingSection: boolean;
     devServerMention: boolean;
     aiFooter: boolean;
@@ -74,6 +75,7 @@ export const DEFAULT_CONFIG: Config = {
   checks: {
     stale: true,
     ticketPrMismatch: true,
+    ticketUnclaimed: true,
     testingSection: true,
     devServerMention: true,
     aiFooter: false,
@@ -133,6 +135,7 @@ export const FIELDS: Field[] = [
 
   { path: 'checks.stale', section: 'Checks', label: 'Stale work', help: 'Flag PRs and tickets with no recent updates.', type: 'boolean' },
   { path: 'checks.ticketPrMismatch', section: 'Checks', label: 'Ticket and PR disagree', help: 'Flag a ticket still in development whose PR is approved.', type: 'boolean' },
+  { path: 'checks.ticketUnclaimed', section: 'Checks', label: 'Ticket not claimed', help: 'Flag a ticket that is still To Do or unassigned while its PR is open.', type: 'boolean' },
   { path: 'checks.testingSection', section: 'Checks', label: 'Missing testing section', help: 'Flag ready PRs without the testing heading below.', type: 'boolean' },
   { path: 'checks.devServerMention', section: 'Checks', label: 'Testing mentions a dev server', help: 'QA tests on sandboxes, so testing steps should not start a dev server.', type: 'boolean' },
   { path: 'checks.aiFooter', section: 'Checks', label: 'Missing AI footer', help: 'Flag PRs without the footer text below.', type: 'boolean' },

@@ -14,6 +14,7 @@ export type RuleId =
   | 'new-feedback'
   | 'ci-failing'
   | 'ticket-pr-mismatch'
+  | 'ticket-unclaimed'
   | 'stale'
   | 'in-review'
   | 'in-qa'
@@ -214,11 +215,23 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   return flags;
 }
 
-function ticketFlags(ticket: Ticket, hasPr: boolean, merged: MergedPr | undefined, config: Config, now: Date): Flag[] {
+function ticketFlags(ticket: Ticket, openPrs: number[], merged: MergedPr | undefined, config: Config, now: Date): Flag[] {
   const flags: Flag[] = [];
   const flag = (rule: RuleId, tier: Tier, text: string, extra: Pick<Flag, 'heat' | 'people'> = {}): void => {
     flags.push({ rule, tier, label: ticket.key, url: ticket.url, title: ticket.summary, short: { tags: [], text: ticket.summary }, text, ...extra });
   };
+  const hasPr = openPrs.length > 0;
+
+  // An open PR means the work started, so the ticket should say so. A ticket assigned to someone
+  // else is fine, because QA takes tickets over.
+
+  const todo = ticket.statusCategory === 'new';
+  if (config.checks.ticketUnclaimed && hasPr && ticket.statusCategory !== 'done' && (todo || !ticket.assignee)) {
+    const state = [todo && `still ${ticket.status}`, !ticket.assignee && 'unassigned'].filter(Boolean).join(' and ');
+    const prs = `${openPrs.map((number) => `#${number}`).join(', ')} ${openPrs.length > 1 ? 'are' : 'is'}`;
+    flag('ticket-unclaimed', 'hygiene', `${prs} open, but ${ticket.key} is ${state}`);
+  }
+
   if (config.statuses.inQa.includes(ticket.status)) {
     const other = ticket.assignee && !ticket.assignedToMe ? ticket.assignee : null;
     flag('in-qa', 'waiting', `${ticket.status}${other ? ` with ${other}` : ''}, updated ${formatAge(ticket.updatedAt, now)} ago`, {
@@ -248,7 +261,10 @@ function ticketFlags(ticket: Ticket, hasPr: boolean, merged: MergedPr | undefine
 
 export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] {
   const tickets = new Map(snapshot.myTickets.map((ticket) => [ticket.key, ticket]));
-  const keysWithPr = new Set(snapshot.prs.flatMap((pr) => prKeys(pr)));
+  const openPrs = new Map<string, number[]>();
+  for (const pr of snapshot.prs) {
+    prKeys(pr).forEach((key) => openPrs.set(key, [...(openPrs.get(key) ?? []), pr.number]));
+  }
   const latestMerged = new Map<string, MergedPr>();
   for (const pr of [...(snapshot.mergedPrs ?? [])].sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))) {
     prKeys(pr).forEach((key) => latestMerged.set(key, pr));
@@ -256,6 +272,6 @@ export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] 
   return [
     ...reviewRequestFlags(snapshot.reviewRequests, now),
     ...snapshot.prs.flatMap((pr) => prFlags(pr, tickets, snapshot, config, now)),
-    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, keysWithPr.has(ticket.key), latestMerged.get(ticket.key), config, now)),
+    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, openPrs.get(ticket.key) ?? [], latestMerged.get(ticket.key), config, now)),
   ];
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import type { Ticket } from '../src/core/jira.ts';
 import { evaluate, lastUnansweredFeedback, staleHeat, testingSection } from '../src/core/rules.ts';
 import { workdaysBetween } from '../src/core/time.ts';
 import { makeConfig, makePr, makeSnapshot, makeTicket } from './helpers.ts';
@@ -91,6 +92,14 @@ test('an approved PR comes back to me, naming who approved and a ticket still in
   const flags = evaluate(makeSnapshot({ myTickets: [makeTicket({ status: 'Code Review' })], prs: [pr] }), config, now);
   assert.deepEqual(flags.map((flag) => [flag.rule, flag.tier, flag.text]), [['approved', 'needs-you', 'Approved by rev, and ABC-1 is still Code Review']]);
   assert.deepEqual(rules(makeSnapshot({ myTickets: [makeTicket({ status: 'QA' })], prs: [pr] })), ['ABC-1 in-qa']);
+});
+
+test('a ticket still To Do or unassigned while its PR is open is a hygiene issue', () => {
+  const ticket = (overrides: Partial<Ticket>) => makeSnapshot({ myTickets: [makeTicket(overrides)], prs: [makePr({ body: goodBody, reviewDecision: '' })] });
+  const flags = evaluate(ticket({ status: 'To Do', statusCategory: 'new', assignee: null }), config, now);
+  assert.deepEqual(flags.map((flag) => [flag.rule, flag.tier, flag.text]), [['ticket-unclaimed', 'hygiene', '#1 is open, but ABC-1 is still To Do and unassigned']]);
+  assert.deepEqual(rules(ticket({ assignee: 'QA Person' })), []);
+  assert.deepEqual(rules(ticket({ assignee: null }), makeConfig({ checks: { ...config.checks, ticketUnclaimed: false } })), []);
 });
 
 test('stale PRs and stale PR-less tickets need me, but tickets with PRs are judged by the PR', () => {
