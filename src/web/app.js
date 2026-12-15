@@ -128,10 +128,12 @@ function groupFlags(flags) {
   return [...rows.values()];
 }
 
-// Stale work shows as a chip that warms from amber to red the longer it sits.
+// Ticket keys and PR numbers in the text link. Stale work shows as a chip that warms from amber to
+// red the longer it sits.
 
 function flagText(flag) {
-  return flag.heat ? h('span', { class: `age heat-${flag.heat}` }, flag.text) : flag.text;
+  const text = linkRefs(flag.text);
+  return flag.heat ? h('span', { class: `age heat-${flag.heat}` }, text) : text;
 }
 
 const FOLDS_KEY = 'work-corner.folds';
