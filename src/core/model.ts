@@ -1,6 +1,6 @@
 import type { Config } from './config.ts';
 import type { Check, MergedPr, PullRequest, ReviewRequest } from './github.ts';
-import { extractKeys, type Ticket } from './jira.ts';
+import { extractKeys, type Ticket, type WorkflowStatuses } from './jira.ts';
 
 export interface SourceError {
   source: 'github' | 'jira' | 'team' | 'config';
@@ -21,6 +21,10 @@ export interface Snapshot {
   reviewRequests: ReviewRequest[];
   myTickets: Ticket[];
   teamTickets: Ticket[];
+
+  // Statuses by project, then issue type. Missing in caches from before they were fetched.
+
+  workflowStatuses?: Record<string, WorkflowStatuses>;
   errors: SourceError[];
 }
 

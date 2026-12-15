@@ -1,8 +1,8 @@
 import type { Config } from '../core/config.ts';
-import { ASSIGNED_JQL, linkedTicketsJql, teamTicketsJql, type Ticket } from '../core/jira.ts';
+import { ASSIGNED_JQL, linkedTicketsJql, projectKey, teamTicketsJql, type Ticket } from '../core/jira.ts';
 import { prKeys, type Snapshot, type SourceError } from '../core/model.ts';
 import { fetchLogin, fetchMyMergedPullRequests, fetchMyPullRequests, fetchReviewRequests } from '../sources/github.ts';
-import { isJiraConfigured, searchTickets } from '../sources/jira.ts';
+import { fetchWorkflowStatuses, isJiraConfigured, searchTickets } from '../sources/jira.ts';
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -75,6 +75,12 @@ export async function collect(config: Config, previous: Snapshot | null = null):
   } catch (error) {
     errors.push({ source: 'jira', message: message(error) + kept(previous) });
     snapshot.myTickets = previous?.myTickets ?? [];
+  }
+  try {
+    snapshot.workflowStatuses = await fetchWorkflowStatuses(config, [...new Set(snapshot.myTickets.map((ticket) => projectKey(ticket.key)))]);
+  } catch (error) {
+    errors.push({ source: 'jira', message: `Couldn't read workflow statuses: ${message(error)}` + kept(previous) });
+    snapshot.workflowStatuses = previous?.workflowStatuses;
   }
   if (config.team.epics.length > 0) {
     try {

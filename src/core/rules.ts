@@ -1,6 +1,6 @@
 import type { Config } from './config.ts';
 import type { MergedPr, PullRequest, ReviewRequest } from './github.ts';
-import type { Ticket } from './jira.ts';
+import { projectKey, type Ticket } from './jira.ts';
 import { findSandboxUrl, githubPerson, isIgnoredAuthor, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
 import { formatAge, workdaysBetween } from './time.ts';
 
@@ -14,7 +14,7 @@ export type RuleId =
   | 'new-feedback'
   | 'ci-failing'
   | 'ticket-pr-mismatch'
-  | 'ticket-unclaimed'
+  | 'ticket-behind'
   | 'stale'
   | 'in-review'
   | 'in-qa'
@@ -124,6 +124,13 @@ function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
   });
 }
 
+// A PR whose base branch has no protection, such as one stacked on another PR, has no review
+// decision, so a pending request counts too.
+
+function awaitingReview(pr: PullRequest): boolean {
+  return !pr.isDraft && (pr.reviewDecision === 'REVIEW_REQUIRED' || (pr.reviewDecision === '' && pr.reviewRequests.length > 0));
+}
+
 function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapshot, config: Config, now: Date): Flag[] {
   const flags: Flag[] = [];
   const flag = (rule: RuleId, tier: Tier, text: string, extra: Pick<Flag, 'heat' | 'people'> = {}): void => {
@@ -177,11 +184,8 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
 
   // Every PR awaiting review gets this row, even with other flags. The page and the prompt drop it
   // when the PR already shows under "Needs you", so a hidden reason doesn't hide the PR.
-  // A PR whose base branch has no protection, such as one stacked on another PR, has no review
-  // decision, so a pending request counts too.
 
-  const awaitingReview = pr.reviewDecision === 'REVIEW_REQUIRED' || (pr.reviewDecision === '' && pr.reviewRequests.length > 0);
-  if (!pr.isDraft && awaitingReview) {
+  if (awaitingReview(pr)) {
     const who = pr.reviewRequests.length > 0 ? ` with ${pr.reviewRequests.join(', ')}` : '';
     flag('in-review', 'waiting', `In review${who}, open ${formatAge(pr.createdAt, now)}`, { people: pr.reviewRequests.map(githubPerson) });
   }
@@ -215,21 +219,33 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   return flags;
 }
 
-function ticketFlags(ticket: Ticket, openPrs: number[], merged: MergedPr | undefined, config: Config, now: Date): Flag[] {
+// Whether the ticket's own workflow has a status from the list. Boards differ, so a move the
+// workflow can't make is never suggested. Unknown workflows count as not having it.
+
+function workflowHas(ticket: Ticket, statuses: string[], snapshot: Snapshot): boolean {
+  const allowed = snapshot.workflowStatuses?.[projectKey(ticket.key)]?.[ticket.issueType] ?? [];
+  return statuses.some((status) => allowed.includes(status));
+}
+
+function ticketFlags(ticket: Ticket, openPrs: PullRequest[], merged: MergedPr | undefined, snapshot: Snapshot, config: Config, now: Date): Flag[] {
   const flags: Flag[] = [];
   const flag = (rule: RuleId, tier: Tier, text: string, extra: Pick<Flag, 'heat' | 'people'> = {}): void => {
     flags.push({ rule, tier, label: ticket.key, url: ticket.url, title: ticket.summary, short: { tags: [], text: ticket.summary }, text, ...extra });
   };
   const hasPr = openPrs.length > 0;
 
-  // An open PR means the work started, so the ticket should say so. A ticket assigned to someone
-  // else is fine, because QA takes tickets over.
+  // An open PR means the work started, and a PR in review means it left development, so the ticket
+  // should say so. A ticket assigned to someone else is fine, because QA takes tickets over.
 
+  const reviewing = openPrs.filter(awaitingReview);
   const todo = ticket.statusCategory === 'new';
-  if (config.checks.ticketUnclaimed && hasPr && ticket.statusCategory !== 'done' && (todo || !ticket.assignee)) {
-    const state = [todo && `still ${ticket.status}`, !ticket.assignee && 'unassigned'].filter(Boolean).join(' and ');
-    const prs = `${openPrs.map((number) => `#${number}`).join(', ')} ${openPrs.length > 1 ? 'are' : 'is'}`;
-    flag('ticket-unclaimed', 'hygiene', `${prs} open, but ${ticket.key} is ${state}`);
+  const behindReview = reviewing.length > 0 && config.statuses.inDev.includes(ticket.status)
+    && workflowHas(ticket, config.statuses.inReview, snapshot);
+  if (config.checks.ticketBehind && hasPr && ticket.statusCategory !== 'done' && (todo || behindReview || !ticket.assignee)) {
+    const state = [(todo || behindReview) && `still ${ticket.status}`, !ticket.assignee && 'unassigned'].filter(Boolean).join(' and ');
+    const named = behindReview ? reviewing : openPrs;
+    const prs = `${named.map((pr) => `#${pr.number}`).join(', ')} ${named.length > 1 ? 'are' : 'is'}`;
+    flag('ticket-behind', 'hygiene', `${prs} ${behindReview ? 'in review' : 'open'}, but ${ticket.key} is ${state}`);
   }
 
   if (config.statuses.inQa.includes(ticket.status)) {
@@ -261,9 +277,9 @@ function ticketFlags(ticket: Ticket, openPrs: number[], merged: MergedPr | undef
 
 export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] {
   const tickets = new Map(snapshot.myTickets.map((ticket) => [ticket.key, ticket]));
-  const openPrs = new Map<string, number[]>();
+  const openPrs = new Map<string, PullRequest[]>();
   for (const pr of snapshot.prs) {
-    prKeys(pr).forEach((key) => openPrs.set(key, [...(openPrs.get(key) ?? []), pr.number]));
+    prKeys(pr).forEach((key) => openPrs.set(key, [...(openPrs.get(key) ?? []), pr]));
   }
   const latestMerged = new Map<string, MergedPr>();
   for (const pr of [...(snapshot.mergedPrs ?? [])].sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))) {
@@ -272,6 +288,6 @@ export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] 
   return [
     ...reviewRequestFlags(snapshot.reviewRequests, now),
     ...snapshot.prs.flatMap((pr) => prFlags(pr, tickets, snapshot, config, now)),
-    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, openPrs.get(ticket.key) ?? [], latestMerged.get(ticket.key), config, now)),
+    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, openPrs.get(ticket.key) ?? [], latestMerged.get(ticket.key), snapshot, config, now)),
   ];
 }

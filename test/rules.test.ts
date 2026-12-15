@@ -94,12 +94,23 @@ test('an approved PR comes back to me, naming who approved and a ticket still in
   assert.deepEqual(rules(makeSnapshot({ myTickets: [makeTicket({ status: 'QA' })], prs: [pr] })), ['ABC-1 in-qa']);
 });
 
-test('a ticket still To Do or unassigned while its PR is open is a hygiene issue', () => {
+test('a ticket unassigned or still To Do while its PR is open is behind its PR', () => {
   const ticket = (overrides: Partial<Ticket>) => makeSnapshot({ myTickets: [makeTicket(overrides)], prs: [makePr({ body: goodBody, reviewDecision: '' })] });
   const flags = evaluate(ticket({ status: 'To Do', statusCategory: 'new', assignee: null }), config, now);
-  assert.deepEqual(flags.map((flag) => [flag.rule, flag.tier, flag.text]), [['ticket-unclaimed', 'hygiene', '#1 is open, but ABC-1 is still To Do and unassigned']]);
+  assert.deepEqual(flags.map((flag) => [flag.rule, flag.tier, flag.text]), [['ticket-behind', 'hygiene', '#1 is open, but ABC-1 is still To Do and unassigned']]);
   assert.deepEqual(rules(ticket({ assignee: 'QA Person' })), []);
-  assert.deepEqual(rules(ticket({ assignee: null }), makeConfig({ checks: { ...config.checks, ticketUnclaimed: false } })), []);
+  assert.deepEqual(rules(ticket({ assignee: null }), makeConfig({ checks: { ...config.checks, ticketBehind: false } })), []);
+});
+
+test('a ticket still in development while its PR is in review is behind, when its workflow has a review status', () => {
+  const snapshot = (statuses: string[]) => makeSnapshot({
+    myTickets: [makeTicket({ status: 'In Progress', issueType: 'Story' })],
+    prs: [makePr({ body: goodBody, reviewRequests: ['rev'] })],
+    workflowStatuses: { ABC: { Story: statuses } },
+  });
+  const flags = evaluate(snapshot(['To Do', 'In Progress', 'In Review', 'Done']), config, now).filter((flag) => flag.rule === 'ticket-behind');
+  assert.deepEqual(flags.map((flag) => flag.text), ['#1 is in review, but ABC-1 is still In Progress']);
+  assert.deepEqual(rules(snapshot(['To Do', 'In Progress', 'Done'])), ['#1 in-review']);
 });
 
 test('stale PRs and stale PR-less tickets need me, but tickets with PRs are judged by the PR', () => {
