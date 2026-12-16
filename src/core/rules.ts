@@ -124,9 +124,14 @@ function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
   });
 }
 
-// GitHub keeps "changes requested" after a re-request, until the reviewer approves. The PR is
-// back with the reviewers only when all of them are asked again. If one is left out, say an
-// approver, the PR is in a mixed state and stays with me. Bots can't be asked, so they don't count.
+// Tells whether a PR with changes requested is back with its reviewers. GitHub keeps "changes
+// requested" after a re-request, so the decision alone can't say whose move it is. Handed back
+// means:
+//
+// - every reviewer who has reviewed is asked again. One left out, say an approver, keeps the PR
+//   with me.
+// - dismissed reviews, my own reviews and bots don't count.
+// - reviewers who were asked but haven't reviewed yet don't matter.
 
 function handedBack(pr: PullRequest): boolean {
   const reviewers = new Set(pr.activity
@@ -135,9 +140,13 @@ function handedBack(pr: PullRequest): boolean {
   return reviewers.size > 0 && [...reviewers].every((author) => pr.reviewRequests.includes(author));
 }
 
-// An approved PR is with me, whoever else is still requested. A PR whose base branch has no
-// protection, such as one stacked on another PR, has no review decision, so a pending request
-// counts too.
+// Tells whether a PR waits on reviewers, so it goes under "Waiting on others". It does when:
+//
+// - GitHub requires a review, or a review is requested on a PR with no decision, such as one
+//   stacked on another PR.
+// - changes were requested and the PR is handed back.
+//
+// It doesn't for a draft, or for an approved PR, which is with me whoever else is still requested.
 
 function awaitingReview(pr: PullRequest): boolean {
   if (pr.isDraft || pr.reviewDecision === 'APPROVED') {
