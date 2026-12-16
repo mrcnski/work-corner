@@ -124,11 +124,38 @@ function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
   });
 }
 
-// A PR whose base branch has no protection, such as one stacked on another PR, has no review
-// decision, so a pending request counts too.
+// Everyone whose latest review asks for changes.
+
+function changeRequesters(pr: PullRequest): string[] {
+  const latest = new Map<string, string | undefined>();
+  for (const item of pr.activity) {
+    if (item.kind === 'review' && item.state !== 'COMMENTED') {
+      latest.set(item.author, item.state);
+    }
+  }
+  return [...latest].filter(([, state]) => state === 'CHANGES_REQUESTED').map(([author]) => author);
+}
+
+// GitHub keeps "changes requested" after a re-request, until the reviewer approves. Once everyone
+// who asked for changes is asked again, the PR is back with them.
+
+function handedBack(pr: PullRequest): boolean {
+  const requesters = changeRequesters(pr);
+  return requesters.length > 0 && requesters.every((author) => pr.reviewRequests.includes(author));
+}
+
+// An approved PR is with me, whoever else is still requested. A PR whose base branch has no
+// protection, such as one stacked on another PR, has no review decision, so a pending request
+// counts too.
 
 function awaitingReview(pr: PullRequest): boolean {
-  return !pr.isDraft && (pr.reviewDecision === 'REVIEW_REQUIRED' || (pr.reviewDecision === '' && pr.reviewRequests.length > 0));
+  if (pr.isDraft || pr.reviewDecision === 'APPROVED') {
+    return false;
+  }
+  if (pr.reviewDecision === 'CHANGES_REQUESTED') {
+    return handedBack(pr);
+  }
+  return pr.reviewDecision === 'REVIEW_REQUIRED' || pr.reviewRequests.length > 0;
 }
 
 function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapshot, config: Config, now: Date): Flag[] {
@@ -137,11 +164,12 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
     flags.push({ rule, tier, label: prLabel(pr), url: pr.url, title: pr.title, short: shortTitle(pr.title), text, ...extra });
   };
 
-  if (pr.reviewDecision === 'CHANGES_REQUESTED') {
+  if (pr.reviewDecision === 'CHANGES_REQUESTED' && !handedBack(pr)) {
     flag('changes-requested', 'needs-you', 'Changes requested');
   }
   const feedback = lastUnansweredFeedback(pr, snapshot.login, config);
-  if (feedback && pr.reviewDecision !== 'CHANGES_REQUESTED') {
+  const reRequested = feedback?.kind === 'review' && pr.reviewRequests.includes(feedback.author);
+  if (feedback && pr.reviewDecision !== 'CHANGES_REQUESTED' && !reRequested) {
     flag('new-feedback', 'needs-you', `${feedback.author} left ${feedback.kind === 'review' ? 'a review' : 'a comment'} ${formatAge(feedback.at, now)} ago`, { people: [githubPerson(feedback.author)] });
   }
   const failed = pr.checks.filter((check) => check.state === 'failure');

@@ -59,6 +59,31 @@ test('a PR with no review decision, as when stacked on another PR, waits while a
   assert.deepEqual(rules(makeSnapshot({ prs: [pr([])] })), []);
 });
 
+test('a PR with requested changes waits once everyone who asked is asked again', () => {
+  const review = (author: string, state: string) => ({ author, at: '2026-12-01T10:00:00Z', kind: 'review' as const, state, body: 'fix this' });
+  const pr = (reviewRequests: string[]) => makePr({
+    body: goodBody,
+    reviewDecision: 'CHANGES_REQUESTED',
+    activity: [review('a', 'CHANGES_REQUESTED'), review('b', 'CHANGES_REQUESTED')],
+    reviewRequests,
+  });
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr([])] })), ['#1 changes-requested']);
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr(['a'])] })), ['#1 changes-requested']);
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr(['a', 'b'])] })), ['#1 in-review']);
+});
+
+test('a review from someone asked again is not unanswered feedback', () => {
+  const activity = [{ author: 'a', at: '2026-12-01T10:00:00Z', kind: 'review' as const, state: 'COMMENTED', body: 'nit' }];
+  const pr = (reviewRequests: string[]) => makePr({ body: goodBody, activity, reviewRequests });
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr([])] })), ['#1 new-feedback', '#1 in-review']);
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr(['a'])] })), ['#1 in-review']);
+});
+
+test('an approved PR is with me even while other reviews are requested', () => {
+  const pr = makePr({ body: goodBody, reviewDecision: 'APPROVED', reviewRequests: ['rev'] });
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr] })), ['#1 approved']);
+});
+
 test('failing checks and requested changes need me, and the PR is not listed as waiting', () => {
   const pr = makePr({
     body: goodBody,
