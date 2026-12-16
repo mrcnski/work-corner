@@ -11,6 +11,10 @@ const BUSY_POLL_MS = 3_000;
 let latest = null;
 let pollTimer;
 
+// A board fetched before the click doesn't know about the refresh, so the page tracks its own.
+
+let refreshPending = false;
+
 // Builds DOM nodes. Text always goes through text nodes, so fetched titles can't inject HTML.
 
 function h(tag, attrs = {}, ...children) {
@@ -1074,10 +1078,11 @@ function renderStatus() {
   if (!latest) {
     return;
   }
-  updated.textContent = latest.refreshing
+  const busy = refreshPending || latest.refreshing;
+  updated.textContent = busy
     ? 'Refreshing…'
     : latest.fetchedAt ? `Updated ${ago(latest.fetchedAt)}` : 'Not fetched yet';
-  refreshButton.disabled = latest.refreshing;
+  refreshButton.disabled = busy;
 }
 
 async function load() {
@@ -1095,6 +1100,7 @@ async function load() {
 }
 
 refreshButton.addEventListener('click', async () => {
+  refreshPending = true;
   refreshButton.disabled = true;
   updated.textContent = 'Refreshing…';
   try {
@@ -1102,10 +1108,12 @@ refreshButton.addEventListener('click', async () => {
     if (!response.ok) {
       throw new Error((await response.json()).error ?? response.statusText);
     }
-    render(await response.json());
+    const data = await response.json();
+    refreshPending = false;
+    render(data);
   } catch (error) {
+    refreshPending = false;
     updated.textContent = `Refresh failed: ${error.message}`;
-  } finally {
     refreshButton.disabled = false;
   }
 });
