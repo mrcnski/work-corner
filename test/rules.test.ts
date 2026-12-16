@@ -59,12 +59,12 @@ test('a PR with no review decision, as when stacked on another PR, waits while a
   assert.deepEqual(rules(makeSnapshot({ prs: [pr([])] })), []);
 });
 
-test('a PR with requested changes waits once everyone who asked is asked again', () => {
+test('a PR with requested changes waits once all its reviewers are asked again', () => {
   const review = (author: string, state: string) => ({ author, at: '2026-12-01T10:00:00Z', kind: 'review' as const, state, body: 'fix this' });
   const pr = (reviewRequests: string[]) => makePr({
     body: goodBody,
     reviewDecision: 'CHANGES_REQUESTED',
-    activity: [review('a', 'CHANGES_REQUESTED'), review('b', 'CHANGES_REQUESTED')],
+    activity: [review('a', 'CHANGES_REQUESTED'), review('b', 'COMMENTED'), review('bot[bot]', 'COMMENTED')],
     reviewRequests,
   });
   assert.deepEqual(rules(makeSnapshot({ prs: [pr([])] })), ['#1 changes-requested']);

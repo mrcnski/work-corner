@@ -124,24 +124,15 @@ function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
   });
 }
 
-// Everyone whose latest review asks for changes.
-
-function changeRequesters(pr: PullRequest): string[] {
-  const latest = new Map<string, string | undefined>();
-  for (const item of pr.activity) {
-    if (item.kind === 'review' && item.state !== 'COMMENTED') {
-      latest.set(item.author, item.state);
-    }
-  }
-  return [...latest].filter(([, state]) => state === 'CHANGES_REQUESTED').map(([author]) => author);
-}
-
-// GitHub keeps "changes requested" after a re-request, until the reviewer approves. Once everyone
-// who asked for changes is asked again, the PR is back with them.
+// GitHub keeps "changes requested" after a re-request, until the reviewer approves. The PR is
+// back with the reviewers only when all of them are asked again. If one is left out, say an
+// approver, the PR is in a mixed state and stays with me. Bots can't be asked, so they don't count.
 
 function handedBack(pr: PullRequest): boolean {
-  const requesters = changeRequesters(pr);
-  return requesters.length > 0 && requesters.every((author) => pr.reviewRequests.includes(author));
+  const reviewers = new Set(pr.activity
+    .filter((item) => item.kind === 'review' && item.state !== 'DISMISSED' && item.author !== pr.author && !item.author.endsWith('[bot]'))
+    .map((item) => item.author));
+  return reviewers.size > 0 && [...reviewers].every((author) => pr.reviewRequests.includes(author));
 }
 
 // An approved PR is with me, whoever else is still requested. A PR whose base branch has no
