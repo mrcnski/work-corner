@@ -79,6 +79,26 @@ test('a review from someone asked again is not unanswered feedback', () => {
   assert.deepEqual(rules(makeSnapshot({ prs: [pr(['a'])] })), ['#1 in-review']);
 });
 
+test('a comment-only review I answered waits on that reviewer, with or without a new request', () => {
+  const activity = [
+    { author: 'a', at: '2026-12-01T10:00:00Z', kind: 'review' as const, state: 'COMMENTED', body: 'nit' },
+    { author: 'me', at: '2026-12-01T11:00:00Z', kind: 'comment' as const, body: 'fixed' },
+  ];
+  const pr = (reviewRequests: string[]) => makePr({ body: goodBody, activity, reviewRequests });
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr([])] })), ['#1 in-review']);
+  assert.deepEqual(rules(makeSnapshot({ prs: [pr(['a'])] })), ['#1 in-review']);
+});
+
+test('a new comment after my answer needs me again, even when the reviewer is asked again', () => {
+  const activity = [
+    { author: 'a', at: '2026-12-01T10:00:00Z', kind: 'review' as const, state: 'COMMENTED', body: 'nit' },
+    { author: 'me', at: '2026-12-01T11:00:00Z', kind: 'comment' as const, body: 'fixed' },
+    { author: 'a', at: '2026-12-01T12:00:00Z', kind: 'comment' as const, body: 'one more thing' },
+  ];
+  const flags = rules(makeSnapshot({ prs: [makePr({ body: goodBody, activity, reviewRequests: ['a'] })] }));
+  assert.deepEqual(flags, ['#1 new-feedback', '#1 in-review']);
+});
+
 test('an approved PR is with me even while other reviews are requested', () => {
   const pr = makePr({ body: goodBody, reviewDecision: 'APPROVED', reviewRequests: ['rev'] });
   assert.deepEqual(rules(makeSnapshot({ prs: [pr] })), ['#1 approved']);
