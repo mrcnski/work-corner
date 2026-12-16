@@ -16,6 +16,7 @@ build step and no runtime dependency. `npm install` only brings tsc and the Node
 ```sh
 make check     # tsc --noEmit, then node --test
 make run       # the server, on the configured port (4477)
+make dev       # the server without the supervisor, restarting on every source change
 make demo      # made-up sample data on port 4478, with its own config and cache in a temp dir
 make doctor    # config, gh login, claude CLI and one full fetch, against real services
 ```
