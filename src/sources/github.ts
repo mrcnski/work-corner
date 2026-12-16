@@ -1,10 +1,14 @@
 import {
   type MergedPr,
+  mergeQueueQuery,
   normalizePullRequest,
   normalizeReviewRequest,
+  parseMergeQueue,
   parseOptionalChecks,
   parseRequestTimes,
   type PullRequest,
+  type QueuedMerge,
+  type RawMergeQueue,
   type RawPullRequest,
   type RawRequestTimes,
   type RawRequiredChecks,
@@ -30,8 +34,13 @@ export async function fetchMyPullRequests(repo: string): Promise<PullRequest[]> 
     'pr', 'list', '--repo', repo, '--author', '@me', '--state', 'open', '--limit', '100', '--json', PR_FIELDS,
   ]);
   const raws = JSON.parse(stdout) as RawPullRequest[];
-  const optional = await fetchOptionalChecks(repo, raws.map((raw) => raw.number));
-  return raws.map((raw) => normalizePullRequest(repo, raw, optional.get(raw.number)));
+  const numbers = raws.map((raw) => raw.number);
+  const [optional, queued] = await Promise.all([fetchOptionalChecks(repo, numbers), fetchQueuedMerges(repo, numbers)]);
+  return raws.map((raw) => {
+    const pr = normalizePullRequest(repo, raw, optional.get(raw.number));
+    const merge = queued.get(raw.number);
+    return merge ? { ...pr, queued: merge } : pr;
+  });
 }
 
 // Recently merged PRs only show whether a ticket was left behind, so a failed lookup returns none.
@@ -58,6 +67,20 @@ async function fetchOptionalChecks(repo: string, numbers: number[]): Promise<Map
   try {
     const stdout = await run('gh', ['api', 'graphql', '-f', `query=${requiredChecksQuery(repo, numbers)}`]);
     return parseOptionalChecks(JSON.parse(stdout) as RawRequiredChecks);
+  } catch {
+    return new Map();
+  }
+}
+
+// A failed lookup only leaves approved PRs that are already queued under "Needs you".
+
+async function fetchQueuedMerges(repo: string, numbers: number[]): Promise<Map<number, QueuedMerge>> {
+  if (numbers.length === 0) {
+    return new Map();
+  }
+  try {
+    const stdout = await run('gh', ['api', 'graphql', '-f', `query=${mergeQueueQuery(repo, numbers)}`]);
+    return parseMergeQueue(JSON.parse(stdout) as RawMergeQueue);
   } catch {
     return new Map();
   }

@@ -17,6 +17,7 @@ export type RuleId =
   | 'ticket-behind'
   | 'stale'
   | 'in-review'
+  | 'merge-queued'
   | 'in-qa'
   | 'testing-section'
   | 'dev-server'
@@ -164,10 +165,10 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   }
 
   // An approval hands the PR back to me, to move the ticket on or to merge. While QA has the
-  // ticket, its own flag says so and this one stays quiet.
+  // ticket or the merge is queued, another flag says so and this one stays quiet.
 
   const withQa = linked.some((ticket) => config.statuses.inQa.includes(ticket.status));
-  if (pr.reviewDecision === 'APPROVED' && !approvalFlagged && !withQa) {
+  if (pr.reviewDecision === 'APPROVED' && !approvalFlagged && !withQa && !pr.queued) {
     const approvers = [...new Set(pr.activity
       .filter((item) => item.kind === 'review' && item.state === 'APPROVED' && item.author !== snapshot.login)
       .map((item) => item.author))];
@@ -188,6 +189,14 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   if (awaitingReview(pr)) {
     const who = pr.reviewRequests.length > 0 ? ` with ${pr.reviewRequests.join(', ')}` : '';
     flag('in-review', 'waiting', `In review${who}, open ${formatAge(pr.createdAt, now)}`, { people: pr.reviewRequests.map(githubPerson) });
+  }
+
+  // A queued merge means I acted on the approval, and GitHub merges once checks pass.
+
+  if (pr.queued) {
+    const how = pr.queued.via === 'merge-queue' ? 'In the merge queue' : 'Auto-merge on';
+    const age = formatAge(pr.queued.at, now);
+    flag('merge-queued', 'waiting', `${how}, queued ${age === 'just now' ? age : `${age} ago`}`);
   }
 
   // Drafts are skipped unless they deploy a sandbox, because then QA reads them too.

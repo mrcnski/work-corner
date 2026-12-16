@@ -34,6 +34,16 @@ export interface PullRequest {
   checks: Check[];
   activity: Activity[];
   reviewRequests: string[];
+
+  // Set when the PR waits in the merge queue or has auto-merge on. Missing when the lookup failed
+  // or in older caches.
+
+  queued?: QueuedMerge;
+}
+
+export interface QueuedMerge {
+  via: 'merge-queue' | 'auto-merge';
+  at: string;
 }
 
 // A PR of yours that merged recently. Only its ticket keys and merge time matter.
@@ -160,6 +170,35 @@ export function parseOptionalChecks(raw: RawRequiredChecks): Map<number, Set<str
   return optional;
 }
 
+// `gh pr list` can't say whether a PR is in the merge queue, so a GraphQL query asks per PR.
+
+interface RawMergeQueue {
+  data?: { repository?: Record<string, {
+    mergeQueueEntry?: { enqueuedAt?: string } | null;
+    autoMergeRequest?: { enabledAt?: string } | null;
+  } | null> | null };
+}
+
+export function mergeQueueQuery(repo: string, numbers: number[]): string {
+  const [owner, name] = repo.split('/');
+  const prs = numbers.map((number) => `pr${number}: pullRequest(number: ${number}) { mergeQueueEntry { enqueuedAt } autoMergeRequest { enabledAt } }`);
+  return `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${prs.join('\n')} } }`;
+}
+
+export function parseMergeQueue(raw: RawMergeQueue): Map<number, QueuedMerge> {
+  const queued = new Map<number, QueuedMerge>();
+  for (const [alias, pr] of Object.entries(raw.data?.repository ?? {})) {
+    const entry = pr?.mergeQueueEntry?.enqueuedAt;
+    const auto = pr?.autoMergeRequest?.enabledAt;
+    if (entry) {
+      queued.set(Number(alias.slice(2)), { via: 'merge-queue', at: entry });
+    } else if (auto) {
+      queued.set(Number(alias.slice(2)), { via: 'auto-merge', at: auto });
+    }
+  }
+  return queued;
+}
+
 interface RawRequestTimes {
   data?: { repository?: Record<string, {
     timelineItems?: { nodes?: { createdAt?: string; actor?: { login?: string } | null; requestedReviewer?: { login?: string; slug?: string } | null }[] };
@@ -256,4 +295,4 @@ export function normalizeReviewRequest(raw: RawSearchResult, requested?: Request
   };
 }
 
-export type { RawPullRequest, RawRequestTimes, RawRequiredChecks, RawSearchResult };
+export type { RawMergeQueue, RawPullRequest, RawRequestTimes, RawRequiredChecks, RawSearchResult };

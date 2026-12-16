@@ -113,6 +113,14 @@ test('a ticket still in development while its PR is in review is behind, when it
   assert.deepEqual(rules(snapshot(['To Do', 'In Progress', 'Done'])), ['#1 in-review']);
 });
 
+test('a queued merge moves an approved PR to waiting', () => {
+  const pr = (via: 'merge-queue' | 'auto-merge') => makePr({ body: goodBody, reviewDecision: 'APPROVED', queued: { via, at: '2026-12-01T11:00:00Z' } });
+  const flags = evaluate(makeSnapshot({ prs: [pr('merge-queue')] }), config, now);
+  assert.deepEqual(flags.map((flag) => [flag.rule, flag.tier]), [['merge-queued', 'waiting']]);
+  assert.match(flags[0]!.text, /^In the merge queue, queued .+ ago$/);
+  assert.match(evaluate(makeSnapshot({ prs: [pr('auto-merge')] }), config, now)[0]!.text, /^Auto-merge on/);
+});
+
 test('stale PRs and stale PR-less tickets need me, but tickets with PRs are judged by the PR', () => {
   const old = '2026-11-20T12:00:00Z';
   const snapshot = makeSnapshot({

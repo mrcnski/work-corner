@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { normalizePullRequest, parseOptionalChecks, parseRequestTimes, type RawPullRequest, requestTimesQuery, requiredChecksQuery } from '../src/core/github.ts';
+import {
+  mergeQueueQuery,
+  normalizePullRequest,
+  parseMergeQueue,
+  parseOptionalChecks,
+  parseRequestTimes,
+  type RawPullRequest,
+  requestTimesQuery,
+  requiredChecksQuery,
+} from '../src/core/github.ts';
 
 const raw = JSON.parse(readFileSync(new URL('fixtures/gh-pr.json', import.meta.url), 'utf8')) as RawPullRequest;
 
@@ -45,6 +54,19 @@ test('checks that do not block merging are marked optional', () => {
     statusCheckRollup: [{ name: 'WDIO', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'Test', status: 'COMPLETED', conclusion: 'FAILURE' }],
   }, optional.get(7));
   assert.deepEqual(pr.checks.map((check) => [check.name, check.required]), [['WDIO', false], ['Test', true]]);
+});
+
+test('a merge queue entry wins over auto-merge, and a PR with neither is not queued', () => {
+  assert.match(mergeQueueQuery('org/app', [7]), /pr7: pullRequest\(number: 7\) \{ mergeQueueEntry/);
+  const queued = parseMergeQueue({ data: { repository: {
+    pr7: { mergeQueueEntry: { enqueuedAt: '2026-12-16T16:35:17Z' }, autoMergeRequest: { enabledAt: '2026-12-16T16:00:00Z' } },
+    pr8: { mergeQueueEntry: null, autoMergeRequest: { enabledAt: '2026-12-16T16:00:00Z' } },
+    pr9: { mergeQueueEntry: null, autoMergeRequest: null },
+  } } });
+  assert.deepEqual([...queued], [
+    [7, { via: 'merge-queue', at: '2026-12-16T16:35:17Z' }],
+    [8, { via: 'auto-merge', at: '2026-12-16T16:00:00Z' }],
+  ]);
 });
 
 test('the latest request for you wins, and a team request counts when none names you', () => {
