@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { extractKeys, linkedTicketsJql, missingKeysFromError, normalizeTicket, type RawIssue, teamTicketsJql } from '../src/core/jira.ts';
+import {
+  extractKeys,
+  linkedTicketsJql,
+  missingKeysFromError,
+  normalizeProjectStatuses,
+  normalizeTicket,
+  projectKey,
+  type RawIssue,
+  teamTicketsJql,
+} from '../src/core/jira.ts';
 
 const { issues } = JSON.parse(readFileSync(new URL('fixtures/jira-search.json', import.meta.url), 'utf8')) as { issues: RawIssue[] };
 
@@ -36,4 +45,10 @@ test('the team query excludes my own tickets', () => {
 
 test('missing keys are read from the Jira error text', () => {
   assert.deepEqual(missingKeysFromError(["An issue with key 'ABC-999' does not exist for field 'key'."]), ['ABC-999']);
+});
+
+test('workflow statuses are listed by issue type, and a project key comes from a ticket key', () => {
+  const raw = [{ name: 'Story', statuses: [{ name: 'To Do' }, { name: 'Code Review' }, {}] }, { statuses: [{ name: 'Lost' }] }];
+  assert.deepEqual(normalizeProjectStatuses(raw), { Story: ['To Do', 'Code Review'] });
+  assert.equal(projectKey('PLAN2-2701'), 'PLAN2');
 });

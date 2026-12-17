@@ -1,5 +1,14 @@
 import type { Config } from '../core/config.ts';
-import { missingKeysFromError, normalizeTicket, type RawIssue, TICKET_FIELDS, type Ticket } from '../core/jira.ts';
+import {
+  missingKeysFromError,
+  normalizeProjectStatuses,
+  normalizeTicket,
+  type RawIssue,
+  type RawProjectStatuses,
+  TICKET_FIELDS,
+  type Ticket,
+  type WorkflowStatuses,
+} from '../core/jira.ts';
 import { runShell } from './run.ts';
 
 export class JiraError extends Error {
@@ -44,6 +53,10 @@ function baseUrl(config: Config): string {
     : `https://${config.jira.site}`;
 }
 
+function authHeader(config: Config, token: string): string {
+  return `Basic ${Buffer.from(`${config.jira.email}:${token}`).toString('base64')}`;
+}
+
 async function searchOnce(config: Config, token: string, jql: string): Promise<RawIssue[]> {
   const issues: RawIssue[] = [];
   let nextPageToken: string | undefined;
@@ -53,7 +66,7 @@ async function searchOnce(config: Config, token: string, jql: string): Promise<R
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
-        Authorization: `Basic ${Buffer.from(`${config.jira.email}:${token}`).toString('base64')}`,
+        Authorization: authHeader(config, token),
       },
       body: JSON.stringify({ jql, fields: TICKET_FIELDS, maxResults: 100, nextPageToken }),
     });
@@ -99,6 +112,24 @@ export async function searchTickets(config: Config, buildJql: (dropped: Set<stri
     }
   }
   return [];
+}
+
+// Not every board has every status, so rules that suggest a move check the project's workflow first.
+
+export async function fetchWorkflowStatuses(config: Config, projects: string[]): Promise<Record<string, WorkflowStatuses>> {
+  const token = await readToken(config);
+  const entries = await Promise.all(projects.map(async (project) => {
+    const response = await fetch(`${baseUrl(config)}/rest/api/3/project/${encodeURIComponent(project)}/statuses`, {
+      headers: { Accept: 'application/json', Authorization: authHeader(config, token) },
+    });
+    const body = await response.json().catch(() => ({})) as RawProjectStatuses[] | { errorMessages?: string[]; message?: string };
+    if (!response.ok || !Array.isArray(body)) {
+      const messages = Array.isArray(body) ? [] : body.errorMessages ?? (body.message ? [body.message] : []);
+      throw new JiraError(response.status, messages);
+    }
+    return [project, normalizeProjectStatuses(body)] as const;
+  }));
+  return Object.fromEntries(entries);
 }
 
 export interface ProbeResult {

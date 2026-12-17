@@ -11,6 +11,10 @@ const BUSY_POLL_MS = 3_000;
 let latest = null;
 let pollTimer;
 
+// A board fetched before the click doesn't know about the refresh, so the page tracks its own.
+
+let refreshPending = false;
+
 // Builds DOM nodes. Text always goes through text nodes, so fetched titles can't inject HTML.
 
 function h(tag, attrs = {}, ...children) {
@@ -139,10 +143,12 @@ function groupFlags(flags) {
   return [...rows.values()];
 }
 
-// Stale work shows as a chip that warms from amber to red the longer it sits.
+// Ticket keys and PR numbers in the text link. Stale work shows as a chip that warms from amber to
+// red the longer it sits.
 
 function flagText(flag) {
-  return flag.heat ? h('span', { class: `age heat-${flag.heat}` }, flag.text) : flag.text;
+  const text = linkRefs(flag.text);
+  return flag.heat ? h('span', { class: `age heat-${flag.heat}` }, text) : text;
 }
 
 const FOLDS_KEY = 'work-corner.folds';
@@ -208,6 +214,7 @@ const REASONS = {
   todo: 'To-dos',
   'review-request': 'Review requests',
   'changes-requested': 'Changes requested',
+  approved: 'Approved',
   'new-feedback': 'New feedback',
   'ci-failing': 'Failing checks',
   'ticket-pr-mismatch': 'Ticket and PR disagree',
@@ -361,6 +368,13 @@ function prChip(pr, flagsByUrl) {
     markers([pr.url], flagsByUrl));
 }
 
+function mergedChip(pr) {
+  return h('div', { class: 'pr merged' },
+    link(pr.url, `#${pr.number}`, { class: 'ref', title: pr.title }),
+    titleLine(pr.short, pr.title),
+    h('span', { class: 'pill merged', title: new Date(pr.mergedAt).toLocaleString() }, 'Merged'));
+}
+
 const STAGES = ['Dev', 'Review', 'QA', 'Ready to merge', 'Done'];
 const STOPS = [0, 1, 2, 4];
 
@@ -380,6 +394,7 @@ function stageTrack(stage, status) {
 
 function itemRow(item, flagsByUrl) {
   const { ticket, stage, prs } = item;
+  const merged = item.merged ?? [];
   const title = ticket
     ? h('div', { class: 'ticket' },
       link(ticket.url, ticket.key, { class: 'ref' }),
@@ -391,7 +406,9 @@ function itemRow(item, flagsByUrl) {
 
   // A PR with no ticket is the whole item, so it sits flush instead of under an empty title.
 
-  return h('li', { class: 'item' }, title, prs.length > 0 && h('div', { class: title ? 'prs' : 'prs solo' }, prs.map((pr) => prChip(pr, flagsByUrl))));
+  return h('li', { class: 'item' }, title, prs.length + merged.length > 0 && h('div', { class: title ? 'prs' : 'prs solo' },
+    prs.map((pr) => prChip(pr, flagsByUrl)),
+    merged.map(mergedChip)));
 }
 
 function groupCard(group, flagsByUrl) {
@@ -414,7 +431,7 @@ function refIndex() {
       if (item.ticket) {
         index.set(item.ticket.key, { url: item.ticket.url, title: item.ticket.summary });
       }
-      for (const pr of item.prs) {
+      for (const pr of [...item.prs, ...(item.merged ?? [])]) {
         index.set(`#${pr.number}`, { url: pr.url, title: pr.title });
       }
     }
@@ -768,7 +785,7 @@ function nextSection() {
   const form = h('form', { class: 'next-ask', onsubmit: (event) => { event.preventDefault(); askNext(); } },
     h('input', {
       id: 'next-ask', type: 'text', maxlength: 1000, value: draft, disabled: thinking,
-      placeholder: next ? 'Optional: steer the answer, or say what to change' : 'Optional: anything to focus on',
+      placeholder: next ? 'Optional: steer the answer' : 'Optional: anything to focus on',
       'aria-label': 'Optional request for Claude',
       oninput: (event) => { nextState.draft = event.target.value; },
     }),
@@ -825,6 +842,101 @@ document.addEventListener('keydown', (event) => {
     showAnswer(target);
   }
 });
+
+// The server checks GitHub for a newer Work Corner every few hours. The banner offers the update,
+// and "Later" hides it until a newer one lands. After an update the server restarts, and the page
+// reloads once the new version answers.
+
+const DISMISSED_KEY = 'work-corner.update-dismissed';
+const UPDATE_POLL_MS = 30 * 60_000;
+const RESTART_WAIT_MS = 90_000;
+
+let updateState = { info: null, phase: null, message: null };
+
+function setUpdate(changes) {
+  updateState = { ...updateState, ...changes };
+  if (latest) {
+    render(latest);
+  }
+}
+
+async function loadUpdate() {
+  try {
+    const response = await fetch('/api/update');
+    if (response.ok) {
+      setUpdate({ info: await response.json() });
+    }
+  } catch {
+    // The board's own poll reports an unreachable server.
+  }
+}
+
+async function waitForVersion(oldVersion) {
+  const deadline = Date.now() + RESTART_WAIT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    try {
+      const info = await (await fetch('/api/update')).json();
+      if (info.version !== oldVersion) {
+        location.reload();
+        return;
+      }
+    } catch {
+      // Still restarting.
+    }
+  }
+  setUpdate({ phase: null, message: "Work Corner was updated but didn't come back. Check the terminal or log it runs in, then start it again." });
+}
+
+async function runUpdate() {
+  const oldVersion = updateState.info?.version;
+  setUpdate({ phase: 'updating', message: null });
+  try {
+    const response = await fetch('/api/update', { method: 'POST' });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error ?? response.statusText);
+    }
+    if (!data.restarting) {
+      setUpdate({ phase: null, message: 'Updated. Restart Work Corner to load the new version.' });
+      return;
+    }
+    setUpdate({ phase: 'restarting' });
+    await waitForVersion(oldVersion);
+  } catch (error) {
+    setUpdate({ phase: null, message: `Could not update: ${error.message}` });
+    loadUpdate();
+  }
+}
+
+function updateBanner() {
+  const { info, phase, message } = updateState;
+  if (message) {
+    return h('section', { class: 'update' }, h('p', {}, message));
+  }
+  const offered = info && (info.state === 'available' || info.state === 'blocked');
+  if (!offered || (!phase && localStorage.getItem(DISMISSED_KEY) === info.latest)) {
+    return false;
+  }
+  const changes = `${info.behind} new ${info.behind === 1 ? 'change' : 'changes'}`;
+  const later = h('button', { type: 'button', class: 'link-button', onclick: () => { localStorage.setItem(DISMISSED_KEY, info.latest); render(latest); } }, 'Later');
+  const whatsNew = info.commits.length > 0 && h('details', { class: 'update-log' },
+    h('summary', {}, "What's new"),
+    h('ul', {}, info.commits.map((commit) => h('li', {}, commit.subject || commit.sha))));
+  if (info.state === 'blocked') {
+    return h('section', { class: 'update' },
+      h('div', { class: 'update-head' }, h('p', {}, `A Work Corner update is ready (${changes}), but it can't install itself. ${info.reason}`), h('span', { class: 'spacer' }), later),
+      whatsNew);
+  }
+  const label = phase === 'updating' ? 'Updating…' : phase === 'restarting' ? 'Restarting…' : 'Update';
+  return h('section', { class: 'update' },
+    h('div', { class: 'update-head' },
+      h('p', {}, `A Work Corner update is ready: ${changes}.`),
+      h('span', { class: 'spacer' }),
+      !phase && later,
+      h('button', { type: 'button', disabled: Boolean(phase), onclick: runUpdate }, label)),
+    whatsNew);
+}
 
 function teamSection(team) {
   if (team.length === 0) {
@@ -940,6 +1052,7 @@ function render(data) {
   // replaceChildren neither flattens arrays nor skips false, so the list is cleaned first.
 
   board.replaceChildren(...[
+    updateBanner(),
     data.errors.length > 0 && h('section', { class: 'errors' },
       data.errors.map((error) => h('p', {}, h('strong', {}, `${error.source}: `), error.message))),
     hero(data, tier),
@@ -977,10 +1090,11 @@ function renderStatus() {
   if (!latest) {
     return;
   }
-  updated.textContent = latest.refreshing
+  const busy = refreshPending || latest.refreshing;
+  updated.textContent = busy
     ? 'Refreshing…'
     : latest.fetchedAt ? `Updated ${ago(latest.fetchedAt)}` : 'Not fetched yet';
-  refreshButton.disabled = latest.refreshing;
+  refreshButton.disabled = busy;
 }
 
 async function load() {
@@ -998,6 +1112,7 @@ async function load() {
 }
 
 refreshButton.addEventListener('click', async () => {
+  refreshPending = true;
   refreshButton.disabled = true;
   updated.textContent = 'Refreshing…';
   try {
@@ -1005,15 +1120,19 @@ refreshButton.addEventListener('click', async () => {
     if (!response.ok) {
       throw new Error((await response.json()).error ?? response.statusText);
     }
-    render(await response.json());
+    const data = await response.json();
+    refreshPending = false;
+    render(data);
   } catch (error) {
+    refreshPending = false;
     updated.textContent = `Refresh failed: ${error.message}`;
-  } finally {
     refreshButton.disabled = false;
   }
 });
 
 setInterval(renderStatus, 30_000);
+setInterval(loadUpdate, UPDATE_POLL_MS);
 load();
 loadNext();
+loadUpdate();
 loadTodos();

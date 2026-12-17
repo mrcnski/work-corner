@@ -34,7 +34,10 @@ export function describeBoard(board: Board, todos: Todo[] = []): string {
       }
     }
   };
-  const needUrls = new Set(board.flags.filter((flag) => flag.tier === 'needs-you').map((flag) => flag.url));
+
+  // Only a "Needs me" line that gets printed keeps the PR out of "Waiting on others".
+
+  const needUrls = new Set(board.flags.filter((flag) => flag.tier === 'needs-you' && flagLine(flag)).map((flag) => flag.url));
   const flags = (tier: string) => board.flags.filter((flag) => flag.tier === tier && !(tier === 'waiting' && needUrls.has(flag.url)));
   const open = todos.filter((todo) => !todo.done);
   if (open.length > 0) {
@@ -60,9 +63,14 @@ export function describeBoard(board: Board, todos: Todo[] = []): string {
         const state = pr.isDraft ? 'draft' : pr.reviewDecision.toLowerCase().replace('_', ' ') || 'open';
         const failing = blockingFailures(pr.failedChecks).length;
         const ci = failing > 0 ? `, ${failing} failing checks` : '';
-        return `#${pr.number} "${pr.title}" (${state}${ci})`;
+        const approved = pr.approvedBefore.length > 0 ? `, approved before by ${pr.approvedBefore.join(', ')}` : '';
+        return `#${pr.number} "${pr.title}" (${state}${ci}${approved})`;
       });
+      const said = item.prs.flatMap((pr) => pr.latestComments.map((comment) =>
+        `  - ${comment.mine ? 'My latest comment' : `Latest from ${comment.author}`} on #${pr.number} (${comment.at.slice(0, 10)}): "${comment.body}"`));
+      prs.push(...(item.merged ?? []).map((pr) => `#${pr.number} "${pr.title}" (merged ${pr.mergedAt.slice(0, 10)})`));
       lines.push(`- ${ticket}${prs.length > 0 ? `: ${prs.join('; ')}` : ''}`);
+      lines.push(...said);
     }
   }
   lines.push('', '## PR hygiene');
@@ -112,6 +120,9 @@ After that the number alone is enough. Don't repeat what the board already shows
 reviewer lists, unless it is the reason. No preamble and no closing summary.
 
 Only failing checks that block merging are listed. Don't mention any others.
+
+Read the latest comments on each PR. If my latest comment says a PR is on hold, parked or waiting on
+something, don't suggest working on it.
 ${notesSection}${requestSection}
 ${describeBoard(board, todos)}`;
 }

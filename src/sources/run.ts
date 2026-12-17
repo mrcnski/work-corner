@@ -8,6 +8,10 @@ interface RunOptions {
   input?: string;
   timeoutMs?: number;
   cwd?: string;
+
+  // Added to the server's own environment.
+
+  env?: Record<string, string>;
 }
 
 export async function run(command: string, args: string[], options: RunOptions = {}): Promise<string> {
@@ -18,6 +22,7 @@ export async function run(command: string, args: string[], options: RunOptions =
     maxBuffer: 64 * 1024 * 1024,
     timeout: options.timeoutMs ?? 60_000,
     cwd: options.cwd,
+    env: options.env ? { ...process.env, ...options.env } : undefined,
   });
   return stdout;
 }

@@ -1,7 +1,7 @@
 import type { Config } from './config.ts';
-import type { Check, PullRequest, ReviewRequest } from './github.ts';
+import type { Check, MergedPr, PullRequest, ReviewRequest } from './github.ts';
 import { type Effort, estimateEffort } from './effort.ts';
-import { extractKeys, type Ticket } from './jira.ts';
+import { extractKeys, type Ticket, type WorkflowStatuses } from './jira.ts';
 
 export interface SourceError {
   source: 'github' | 'jira' | 'team' | 'config';
@@ -15,9 +15,17 @@ export interface Snapshot {
   fetchedAt: string;
   login: string;
   prs: PullRequest[];
+
+  // Missing in caches from before merged PRs were fetched.
+
+  mergedPrs?: MergedPr[];
   reviewRequests: ReviewRequest[];
   myTickets: Ticket[];
   teamTickets: Ticket[];
+
+  // Statuses by project, then issue type. Missing in caches from before they were fetched.
+
+  workflowStatuses?: Record<string, WorkflowStatuses>;
   errors: SourceError[];
 }
 
@@ -47,12 +55,36 @@ export interface PrView {
   pendingChecks: number;
   sandboxUrl: string | null;
   effort: Effort | null;
+
+  // The latest word from you and from anyone else, so the prompt can see a PR put on hold.
+
+  latestComments: PrComment[];
+
+  // People whose approval GitHub no longer counts toward merging.
+
+  approvedBefore: string[];
+}
+
+export interface PrComment {
+  author: string;
+  at: string;
+  body: string;
+  mine: boolean;
+}
+
+export interface MergedView {
+  number: number;
+  title: string;
+  short: ShortTitle;
+  url: string;
+  mergedAt: string;
 }
 
 export interface WorkItem {
   ticket: Ticket | null;
   stage: Stage | null;
   prs: PrView[];
+  merged: MergedView[];
 }
 
 // Where a ticket is on its way to done: 0 in development, 1 in review, 2 in QA, 3 done.
@@ -119,7 +151,36 @@ export function findSandboxUrl(pr: PullRequest, linkText: string): string | null
   return found;
 }
 
-export function toPrView(pr: PullRequest, config: Config): PrView {
+export function isIgnoredAuthor(login: string, config: Config): boolean {
+  return login.endsWith('[bot]') || config.github.ignoreAuthors.includes(login);
+}
+
+const COMMENT_LIMIT = 300;
+
+function clip(body: string): string {
+  const text = body.replace(/\s+/g, ' ').trim();
+  return text.length > COMMENT_LIMIT ? `${text.slice(0, COMMENT_LIMIT - 1)}…` : text;
+}
+
+function latestComments(pr: PullRequest, login: string, config: Config): PrComment[] {
+  const spoken = pr.activity.filter((item) => item.body.trim() && !isIgnoredAuthor(item.author, config));
+  const mine = spoken.findLast((item) => item.author === login);
+  const other = spoken.findLast((item) => item.author !== login);
+  return [mine, other]
+    .filter((item) => item !== undefined)
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .map((item) => ({ author: item.author, at: item.at, body: clip(item.body), mine: item.author === login }));
+}
+
+function approvedBefore(pr: PullRequest, login: string): string[] {
+  if (pr.reviewDecision === 'APPROVED') {
+    return [];
+  }
+  const approvers = pr.activity.filter((item) => item.kind === 'review' && item.state === 'APPROVED' && item.author !== login);
+  return [...new Set(approvers.map((item) => item.author))];
+}
+
+export function toPrView(pr: PullRequest, config: Config, login = ''): PrView {
   return {
     repo: pr.repo,
     number: pr.number,
@@ -134,6 +195,8 @@ export function toPrView(pr: PullRequest, config: Config): PrView {
     pendingChecks: pr.checks.filter((check) => check.state === 'pending').length,
     sandboxUrl: findSandboxUrl(pr, config.hygiene.sandboxLinkText),
     effort: pr.size ? estimateEffort(pr.size, config) : null,
+    latestComments: latestComments(pr, login, config),
+    approvedBefore: approvedBefore(pr, login),
   };
 }
 
@@ -177,15 +240,22 @@ function epicUrl(site: string, key: string): string {
 export function linkWork(snapshot: Snapshot, config: Config): WorkGroup[] {
   const items = new Map<string, WorkItem>();
   for (const ticket of snapshot.myTickets) {
-    items.set(ticket.key, { ticket, stage: ticketStage(ticket, config), prs: [] });
+    items.set(ticket.key, { ticket, stage: ticketStage(ticket, config), prs: [], merged: [] });
   }
   for (const pr of snapshot.prs) {
-    const view = toPrView(pr, config);
+    const view = toPrView(pr, config, snapshot.login);
     const linked = prKeys(pr).map((key) => items.get(key)).filter((item) => item !== undefined);
     if (linked.length === 0) {
-      items.set(`${pr.repo}#${pr.number}`, { ticket: null, stage: null, prs: [view] });
+      items.set(`${pr.repo}#${pr.number}`, { ticket: null, stage: null, prs: [view], merged: [] });
     }
     linked.forEach((item) => item.prs.push(view));
+  }
+
+  // A merged PR only joins a ticket you already have. On its own it's finished work.
+
+  for (const pr of snapshot.mergedPrs ?? []) {
+    const view = { number: pr.number, title: pr.title, short: shortTitle(pr.title), url: pr.url, mergedAt: pr.mergedAt };
+    prKeys(pr).forEach((key) => items.get(key)?.merged.push(view));
   }
 
   const groups = new Map<string, WorkGroup>();

@@ -1,20 +1,24 @@
 import type { Config } from './config.ts';
 import { type Effort, estimateEffort } from './effort.ts';
-import type { PullRequest, ReviewRequest } from './github.ts';
-import type { Ticket } from './jira.ts';
-import { findSandboxUrl, githubPerson, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
+import type { MergedPr, PullRequest, ReviewRequest } from './github.ts';
+import { projectKey, type Ticket } from './jira.ts';
+import { findSandboxUrl, githubPerson, isIgnoredAuthor, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
 import { formatAge, workdaysBetween } from './time.ts';
 
 export type Tier = 'needs-you' | 'waiting' | 'hygiene';
 
 export type RuleId =
   | 'review-request'
+  | 'review-answered'
   | 'changes-requested'
+  | 'approved'
   | 'new-feedback'
   | 'ci-failing'
   | 'ticket-pr-mismatch'
+  | 'ticket-behind'
   | 'stale'
   | 'in-review'
+  | 'merge-queued'
   | 'in-qa'
   | 'testing-section'
   | 'dev-server'
@@ -45,10 +49,6 @@ export function staleHeat(days: number, threshold: number): Heat {
 
 function prLabel(pr: { repo: string; number: number }): string {
   return `#${pr.number}`;
-}
-
-function isIgnoredAuthor(login: string, config: Config): boolean {
-  return login.endsWith('[bot]') || config.github.ignoreAuthors.includes(login);
 }
 
 // Feedback is unanswered when someone else spoke after my last comment or review. Approvals ask
@@ -97,18 +97,42 @@ export function testingSection(body: string, heading: string): string | null {
 const DEV_SERVER_PATTERN = /dev[- ]server|localhost|\byarn (run )?dev\b|\bnpm run dev\b/i;
 const NOTION_PATTERN = /notion\.(so|com|site)\//i;
 
+// A comment after the latest request answers it until someone asks again.
+
 function reviewRequestFlags(requests: ReviewRequest[], config: Config, now: Date): Flag[] {
-  return requests.map((request) => ({
-    rule: 'review-request',
-    tier: 'needs-you',
-    label: `${request.repo.split('/')[1]} #${request.number}`,
-    url: request.url,
-    title: request.title,
-    short: shortTitle(request.title),
-    text: `${request.author} asked for your review ${formatAge(request.createdAt, now)} ago`,
-    people: [githubPerson(request.author)],
-    ...(request.size ? { effort: estimateEffort(request.size, config) } : {}),
-  }));
+  return requests.map((request) => {
+    const by = request.requestedBy ?? request.author;
+    const base = {
+      label: `${request.repo.split('/')[1]} #${request.number}`,
+      url: request.url,
+      title: request.title,
+      short: shortTitle(request.title),
+      ...(request.size ? { effort: estimateEffort(request.size, config) } : {}),
+    };
+    if (request.answeredAt) {
+      return {
+        ...base,
+        rule: 'review-answered',
+        tier: 'waiting',
+        text: `You commented ${formatAge(request.answeredAt, now)} ago, waiting on ${request.author}`,
+        people: [githubPerson(request.author)],
+      };
+    }
+    return {
+      ...base,
+      rule: 'review-request',
+      tier: 'needs-you',
+      text: `${by} asked for your review ${formatAge(request.requestedAt ?? request.createdAt, now)} ago`,
+      people: [githubPerson(by)],
+    };
+  });
+}
+
+// A PR whose base branch has no protection, such as one stacked on another PR, has no review
+// decision, so a pending request counts too.
+
+function awaitingReview(pr: PullRequest): boolean {
+  return !pr.isDraft && (pr.reviewDecision === 'REVIEW_REQUIRED' || (pr.reviewDecision === '' && pr.reviewRequests.length > 0));
 }
 
 function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapshot, config: Config, now: Date): Flag[] {
@@ -130,15 +154,31 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   }
 
   const linked = prKeys(pr).map((key) => tickets.get(key)).filter((ticket) => ticket !== undefined);
+  let approvalFlagged = false;
   if (config.checks.ticketPrMismatch) {
     for (const ticket of linked) {
       if (pr.reviewDecision === 'APPROVED' && config.statuses.inDev.includes(ticket.status)) {
         flag('ticket-pr-mismatch', 'needs-you', `PR is approved but ${ticket.key} is still ${ticket.status}`);
+        approvalFlagged = true;
       }
       if (ticket.statusCategory === 'done') {
         flag('ticket-pr-mismatch', 'needs-you', `${ticket.key} is ${ticket.status} but this PR is still open`);
       }
     }
+  }
+
+  // An approval hands the PR back to me, to move the ticket on or to merge. While QA has the
+  // ticket or the merge is queued, another flag says so and this one stays quiet.
+
+  const withQa = linked.some((ticket) => config.statuses.inQa.includes(ticket.status));
+  if (pr.reviewDecision === 'APPROVED' && !approvalFlagged && !withQa && !pr.queued) {
+    const approvers = [...new Set(pr.activity
+      .filter((item) => item.kind === 'review' && item.state === 'APPROVED' && item.author !== snapshot.login)
+      .map((item) => item.author))];
+    const by = approvers.length > 0 ? ` by ${approvers.join(', ')}` : '';
+    const inReview = linked.find((ticket) => config.statuses.inReview.includes(ticket.status));
+    const ticket = inReview ? `, and ${inReview.key} is still ${inReview.status}` : '';
+    flag('approved', 'needs-you', `Approved${by}${ticket}`, { people: approvers.map(githubPerson) });
   }
 
   const staleDays = workdaysBetween(new Date(pr.updatedAt), now);
@@ -149,9 +189,17 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   // Every PR awaiting review gets this row, even with other flags. The page and the prompt drop it
   // when the PR already shows under "Needs you", so a hidden reason doesn't hide the PR.
 
-  if (!pr.isDraft && pr.reviewDecision === 'REVIEW_REQUIRED') {
+  if (awaitingReview(pr)) {
     const who = pr.reviewRequests.length > 0 ? ` with ${pr.reviewRequests.join(', ')}` : '';
     flag('in-review', 'waiting', `In review${who}, open ${formatAge(pr.createdAt, now)}`, { people: pr.reviewRequests.map(githubPerson) });
+  }
+
+  // A queued merge means I acted on the approval, and GitHub merges once checks pass.
+
+  if (pr.queued) {
+    const how = pr.queued.via === 'merge-queue' ? 'In the merge queue' : 'Auto-merge on';
+    const age = formatAge(pr.queued.at, now);
+    flag('merge-queued', 'waiting', `${how}, queued ${age === 'just now' ? age : `${age} ago`}`);
   }
 
   // Drafts are skipped unless they deploy a sandbox, because then QA reads them too.
@@ -183,16 +231,50 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
   return flags;
 }
 
-function ticketFlags(ticket: Ticket, hasPr: boolean, config: Config, now: Date): Flag[] {
+// Whether the ticket's own workflow has a status from the list. Boards differ, so a move the
+// workflow can't make is never suggested. Unknown workflows count as not having it.
+
+function workflowHas(ticket: Ticket, statuses: string[], snapshot: Snapshot): boolean {
+  const allowed = snapshot.workflowStatuses?.[projectKey(ticket.key)]?.[ticket.issueType] ?? [];
+  return statuses.some((status) => allowed.includes(status));
+}
+
+function ticketFlags(ticket: Ticket, openPrs: PullRequest[], merged: MergedPr | undefined, snapshot: Snapshot, config: Config, now: Date): Flag[] {
   const flags: Flag[] = [];
   const flag = (rule: RuleId, tier: Tier, text: string, extra: Pick<Flag, 'heat' | 'people'> = {}): void => {
     flags.push({ rule, tier, label: ticket.key, url: ticket.url, title: ticket.summary, short: { tags: [], text: ticket.summary }, text, ...extra });
   };
+  const hasPr = openPrs.length > 0;
+
+  // An open PR means the work started, and a PR in review means it left development, so the ticket
+  // should say so. A ticket assigned to someone else is fine, because QA takes tickets over.
+
+  const reviewing = openPrs.filter(awaitingReview);
+  const todo = ticket.statusCategory === 'new';
+  const behindReview = reviewing.length > 0 && config.statuses.inDev.includes(ticket.status)
+    && workflowHas(ticket, config.statuses.inReview, snapshot);
+  if (config.checks.ticketBehind && hasPr && ticket.statusCategory !== 'done' && (todo || behindReview || !ticket.assignee)) {
+    const state = [(todo || behindReview) && `still ${ticket.status}`, !ticket.assignee && 'unassigned'].filter(Boolean).join(' and ');
+    const named = behindReview ? reviewing : openPrs;
+    const prs = `${named.map((pr) => `#${pr.number}`).join(', ')} ${named.length > 1 ? 'are' : 'is'}`;
+    flag('ticket-behind', 'hygiene', `${prs} ${behindReview ? 'in review' : 'open'}, but ${ticket.key} is ${state}`);
+  }
+
   if (config.statuses.inQa.includes(ticket.status)) {
     const other = ticket.assignee && !ticket.assignedToMe ? ticket.assignee : null;
     flag('in-qa', 'waiting', `${ticket.status}${other ? ` with ${other}` : ''}, updated ${formatAge(ticket.updatedAt, now)} ago`, {
       people: other ? [{ name: other, avatarUrl: ticket.assigneeAvatar }] : [],
     });
+    return flags;
+  }
+
+  // A merged PR with no open one left means the work is done, so a ticket still before QA was
+  // left behind. That matters more than the ticket going quiet.
+
+  const { inDev, inReview } = config.statuses;
+  if (config.checks.ticketPrMismatch && !hasPr && merged && ticket.statusCategory !== 'done'
+    && (inDev.includes(ticket.status) || inReview.includes(ticket.status))) {
+    flag('ticket-pr-mismatch', 'needs-you', `#${merged.number} merged ${formatAge(merged.mergedAt, now)} ago, but ${ticket.key} is still ${ticket.status}`);
     return flags;
   }
 
@@ -207,10 +289,17 @@ function ticketFlags(ticket: Ticket, hasPr: boolean, config: Config, now: Date):
 
 export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] {
   const tickets = new Map(snapshot.myTickets.map((ticket) => [ticket.key, ticket]));
-  const keysWithPr = new Set(snapshot.prs.flatMap((pr) => prKeys(pr)));
+  const openPrs = new Map<string, PullRequest[]>();
+  for (const pr of snapshot.prs) {
+    prKeys(pr).forEach((key) => openPrs.set(key, [...(openPrs.get(key) ?? []), pr]));
+  }
+  const latestMerged = new Map<string, MergedPr>();
+  for (const pr of [...(snapshot.mergedPrs ?? [])].sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))) {
+    prKeys(pr).forEach((key) => latestMerged.set(key, pr));
+  }
   return [
     ...reviewRequestFlags(snapshot.reviewRequests, config, now),
     ...snapshot.prs.flatMap((pr) => prFlags(pr, tickets, snapshot, config, now)),
-    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, keysWithPr.has(ticket.key), config, now)),
+    ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, openPrs.get(ticket.key) ?? [], latestMerged.get(ticket.key), snapshot, config, now)),
   ];
 }

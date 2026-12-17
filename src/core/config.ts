@@ -1,6 +1,7 @@
 export interface Config {
   port: number;
   refreshMinutes: number;
+  checkForUpdates: boolean;
   staleWorkdays: number;
   github: {
     repos: string[];
@@ -25,6 +26,7 @@ export interface Config {
   checks: {
     stale: boolean;
     ticketPrMismatch: boolean;
+    ticketBehind: boolean;
     testingSection: boolean;
     devServerMention: boolean;
     aiFooter: boolean;
@@ -52,6 +54,7 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   port: 4477,
   refreshMinutes: 15,
+  checkForUpdates: true,
   staleWorkdays: 5,
   github: {
     repos: [],
@@ -76,6 +79,7 @@ export const DEFAULT_CONFIG: Config = {
   checks: {
     stale: true,
     ticketPrMismatch: true,
+    ticketBehind: true,
     testingSection: true,
     devServerMention: true,
     aiFooter: false,
@@ -119,6 +123,7 @@ export const FIELDS: Field[] = [
   { path: 'refreshMinutes', section: 'General', label: 'Refresh every (minutes)', help: 'How often the server fetches fresh data.', type: 'number', min: 1 },
   { path: 'staleWorkdays', section: 'General', label: 'Stale after (working days)', help: 'Flag a PR or ticket with no updates for this many weekdays.', type: 'number', min: 1 },
   { path: 'port', section: 'General', label: 'Port', help: 'Takes effect after a restart.', type: 'number', min: 1 },
+  { path: 'checkForUpdates', section: 'General', label: 'Check for updates', help: 'Look for a newer Work Corner on GitHub every few hours, and offer to update.', type: 'boolean' },
 
   { path: 'github.repos', section: 'GitHub', label: 'Repositories', help: 'One owner/name per line. Your open PRs in these repos are shown.', type: 'list' },
   { path: 'github.ignoreAuthors', section: 'GitHub', label: 'Ignore comments from', help: 'One login per line, such as deploy bots. Their comments never count as feedback. Logins ending in [bot] are always ignored.', type: 'list' },
@@ -138,6 +143,7 @@ export const FIELDS: Field[] = [
 
   { path: 'checks.stale', section: 'Checks', label: 'Stale work', help: 'Flag PRs and tickets with no recent updates.', type: 'boolean' },
   { path: 'checks.ticketPrMismatch', section: 'Checks', label: 'Ticket and PR disagree', help: 'Flag a ticket still in development whose PR is approved.', type: 'boolean' },
+  { path: 'checks.ticketBehind', section: 'Checks', label: 'Ticket behind its PR', help: 'Flag a ticket that is unassigned or still To Do while its PR is open, or still in development while its PR is in review.', type: 'boolean' },
   { path: 'checks.testingSection', section: 'Checks', label: 'Missing testing section', help: 'Flag ready PRs without the testing heading below.', type: 'boolean' },
   { path: 'checks.devServerMention', section: 'Checks', label: 'Testing mentions a dev server', help: 'QA tests on sandboxes, so testing steps should not start a dev server.', type: 'boolean' },
   { path: 'checks.aiFooter', section: 'Checks', label: 'Missing AI footer', help: 'Flag PRs without the footer text below.', type: 'boolean' },

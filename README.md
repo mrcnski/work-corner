@@ -14,9 +14,9 @@ you ask, Claude.
   follows the time of day, and the monitor spins while data refreshes.
 - **What next:** on request, Claude reads the board and suggests your next three things. You can add a request or feedback when asking, and page through past answers with the arrows or ← and →.
 - **Needs you:** your own to-dos, review requests, requested changes, unanswered feedback, failing
-  checks, tickets that disagree with their PRs, and stale work that warms from amber to red as it
+  checks, tickets that disagree with their PRs or were left behind by a merged one, and stale work that warms from amber to red as it
   ages. Hide any reason with a click. To-dos are saved in `~/.config/work-corner/todos.json`.
-- **Waiting on others:** PRs in review and tickets in QA, with who has them.
+- **Waiting on others:** PRs in review, tickets in QA, and review requests you answered with a comment, with who has them.
 - **Your work:** tickets grouped by epic, each with a progress track and its PRs, review state,
   checks and sandbox link.
 - **PR hygiene:** PR bodies missing what reviewers and QA need, such as a testing section, a sandbox
@@ -56,6 +56,16 @@ Set up Work Corner for me. Read README.md and CLAUDE.md first.
 | `make doctor` | Check the config, logins, Jira token and a full fetch |
 | `make dev` | Start it, restarting on every source change |
 | `make check` | Typecheck and run the tests (run `npm install` once first) |
+
+## Updates
+
+Every six hours Work Corner fetches its upstream branch. When there's something new, a banner
+offers to update. "Update" fast-forwards the checkout and restarts the server, and the page reloads.
+A checkout with its own commits or uncommitted changes isn't touched; the banner says so instead.
+Turn the check off under "Check for updates" in Settings.
+
+If a new version fails to start, the server log names the command that goes back to the previous
+one.
 
 ## How it works
 

@@ -1,8 +1,8 @@
 import type { Config } from '../core/config.ts';
-import { ASSIGNED_JQL, linkedTicketsJql, teamTicketsJql, type Ticket } from '../core/jira.ts';
+import { ASSIGNED_JQL, linkedTicketsJql, projectKey, teamTicketsJql, type Ticket } from '../core/jira.ts';
 import { prKeys, type Snapshot, type SourceError } from '../core/model.ts';
-import { fetchLogin, fetchMyPullRequests, fetchReviewRequests } from '../sources/github.ts';
-import { isJiraConfigured, searchTickets } from '../sources/jira.ts';
+import { fetchLogin, fetchMyMergedPullRequests, fetchMyPullRequests, fetchReviewRequests } from '../sources/github.ts';
+import { fetchWorkflowStatuses, isJiraConfigured, searchTickets } from '../sources/jira.ts';
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -23,6 +23,10 @@ async function collectTickets(config: Config, keys: string[]): Promise<Ticket[]>
 // source keeps its data from the previous snapshot. An empty list would read as "no PRs", which
 // makes tickets in review look stale.
 
+// How far back a merged PR can still flag a ticket that didn't move.
+
+const MERGED_DAYS = 14;
+
 function kept(previous: Snapshot | null): string {
   return previous ? ` Showing data from ${new Date(previous.fetchedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
 }
@@ -41,16 +45,20 @@ export async function collect(config: Config, previous: Snapshot | null = null):
 
   try {
     snapshot.login = await fetchLogin();
-    const [prLists, reviewRequests] = await Promise.all([
+    const since = new Date(Date.now() - MERGED_DAYS * 24 * 60 * 60 * 1000);
+    const [prLists, mergedLists, reviewRequests] = await Promise.all([
       Promise.all(config.github.repos.map((repo) => fetchMyPullRequests(repo))),
-      fetchReviewRequests(config.github.repos),
+      Promise.all(config.github.repos.map((repo) => fetchMyMergedPullRequests(repo, since))),
+      fetchReviewRequests(config.github.repos, snapshot.login),
     ]);
     snapshot.prs = prLists.flat();
+    snapshot.mergedPrs = mergedLists.flat();
     snapshot.reviewRequests = reviewRequests;
   } catch (error) {
     errors.push({ source: 'github', message: message(error) + kept(previous) });
     snapshot.login = previous?.login ?? snapshot.login;
     snapshot.prs = previous?.prs ?? [];
+    snapshot.mergedPrs = previous?.mergedPrs ?? [];
     snapshot.reviewRequests = previous?.reviewRequests ?? [];
   }
   if (config.github.repos.length === 0) {
@@ -67,6 +75,12 @@ export async function collect(config: Config, previous: Snapshot | null = null):
   } catch (error) {
     errors.push({ source: 'jira', message: message(error) + kept(previous) });
     snapshot.myTickets = previous?.myTickets ?? [];
+  }
+  try {
+    snapshot.workflowStatuses = await fetchWorkflowStatuses(config, [...new Set(snapshot.myTickets.map((ticket) => projectKey(ticket.key)))]);
+  } catch (error) {
+    errors.push({ source: 'jira', message: `Couldn't read workflow statuses: ${message(error)}` + kept(previous) });
+    snapshot.workflowStatuses = previous?.workflowStatuses;
   }
   if (config.team.epics.length > 0) {
     try {

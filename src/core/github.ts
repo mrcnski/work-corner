@@ -37,6 +37,27 @@ export interface PullRequest {
   activity: Activity[];
   reviewRequests: string[];
   size?: PrSize;
+
+  // Set when the PR waits in the merge queue or has auto-merge on. Missing when the lookup failed
+  // or in older caches.
+
+  queued?: QueuedMerge;
+}
+
+export interface QueuedMerge {
+  via: 'merge-queue' | 'auto-merge';
+  at: string;
+}
+
+// A PR of yours that merged recently. Only its ticket keys and merge time matter.
+
+export interface MergedPr {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  headRefName: string;
+  mergedAt: string;
 }
 
 export interface ReviewRequest {
@@ -49,6 +70,15 @@ export interface ReviewRequest {
   createdAt: string;
   updatedAt: string;
   size?: PrSize;
+
+  // When and by whom you were last asked. Missing when the lookup failed or in older caches.
+
+  requestedAt?: string;
+  requestedBy?: string;
+
+  // Your latest comment, when it came after the latest request.
+
+  answeredAt?: string;
 }
 
 // The raw shapes below cover only the fields `gh` returns that this app reads.
@@ -164,6 +194,79 @@ export function normalizeSize(raw: RawSize): PrSize | undefined {
   };
 }
 
+// `gh pr list` can't say whether a PR is in the merge queue, so a GraphQL query asks per PR.
+
+interface RawMergeQueue {
+  data?: { repository?: Record<string, {
+    mergeQueueEntry?: { enqueuedAt?: string } | null;
+    autoMergeRequest?: { enabledAt?: string } | null;
+  } | null> | null };
+}
+
+export function mergeQueueQuery(repo: string, numbers: number[]): string {
+  const [owner, name] = repo.split('/');
+  const prs = numbers.map((number) => `pr${number}: pullRequest(number: ${number}) { mergeQueueEntry { enqueuedAt } autoMergeRequest { enabledAt } }`);
+  return `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${prs.join('\n')} } }`;
+}
+
+export function parseMergeQueue(raw: RawMergeQueue): Map<number, QueuedMerge> {
+  const queued = new Map<number, QueuedMerge>();
+  for (const [alias, pr] of Object.entries(raw.data?.repository ?? {})) {
+    const entry = pr?.mergeQueueEntry?.enqueuedAt;
+    const auto = pr?.autoMergeRequest?.enabledAt;
+    if (entry) {
+      queued.set(Number(alias.slice(2)), { via: 'merge-queue', at: entry });
+    } else if (auto) {
+      queued.set(Number(alias.slice(2)), { via: 'auto-merge', at: auto });
+    }
+  }
+  return queued;
+}
+
+interface RawRequestTimes {
+  data?: { repository?: Record<string, {
+    timelineItems?: { nodes?: { createdAt?: string; actor?: { login?: string } | null; requestedReviewer?: { login?: string; slug?: string } | null }[] };
+    comments?: { nodes?: { createdAt?: string; author?: { login?: string } | null }[] };
+  } | null> | null };
+}
+
+export interface RequestTime {
+  at: string;
+  by: string;
+  answeredAt?: string;
+}
+
+export function requestTimesQuery(repo: string, numbers: number[]): string {
+  const [owner, name] = repo.split('/');
+  const prs = numbers.map((number) => `pr${number}: pullRequest(number: ${number}) { timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes {
+    ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Team { slug } } } } }
+    comments(last: 50) { nodes { createdAt author { login } } } }`);
+  return `{ repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${prs.join('\n')} } }`;
+}
+
+// Maps each PR number to the latest request for you. A request to one of your teams counts when
+// there is none for you by name. A submitted review already clears a request, but a plain comment
+// doesn't, so a comment after the request counts as your answer.
+
+export function parseRequestTimes(raw: RawRequestTimes, login: string): Map<number, RequestTime> {
+  const times = new Map<number, RequestTime>();
+  for (const [alias, pr] of Object.entries(raw.data?.repository ?? {})) {
+    const events = (pr?.timelineItems?.nodes ?? []).filter((event) => event.createdAt);
+    const latest = events.findLast((event) => event.requestedReviewer?.login === login)
+      ?? events.findLast((event) => event.requestedReviewer?.slug);
+    if (!latest) {
+      continue;
+    }
+    const answer = (pr?.comments?.nodes ?? []).findLast((comment) => comment.author?.login === login && comment.createdAt! > latest.createdAt!);
+    times.set(Number(alias.slice(2)), {
+      at: latest.createdAt!,
+      by: latest.actor?.login ?? 'ghost',
+      ...(answer ? { answeredAt: answer.createdAt! } : {}),
+    });
+  }
+  return times;
+}
+
 export function normalizePullRequest(repo: string, raw: RawPullRequest, optionalChecks = new Set<string>()): PullRequest {
   const reviews: Activity[] = (raw.reviews ?? []).map((review) => ({
     author: review.author?.login ?? 'ghost',
@@ -202,7 +305,7 @@ export function normalizePullRequest(repo: string, raw: RawPullRequest, optional
   };
 }
 
-export function normalizeReviewRequest(raw: RawSearchResult, size?: PrSize): ReviewRequest {
+export function normalizeReviewRequest(raw: RawSearchResult, requested?: RequestTime, size?: PrSize): ReviewRequest {
   return {
     repo: raw.repository.nameWithOwner,
     number: raw.number,
@@ -213,7 +316,9 @@ export function normalizeReviewRequest(raw: RawSearchResult, size?: PrSize): Rev
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     size,
+    ...(requested ? { requestedAt: requested.at, requestedBy: requested.by } : {}),
+    ...(requested?.answeredAt ? { answeredAt: requested.answeredAt } : {}),
   };
 }
 
-export type { RawPullRequest, RawRequiredChecks, RawSearchResult, RawSize };
+export type { RawMergeQueue, RawPullRequest, RawRequestTimes, RawRequiredChecks, RawSearchResult, RawSize };

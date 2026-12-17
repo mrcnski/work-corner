@@ -92,4 +92,22 @@ export function normalizeTicket(site: string, raw: RawIssue): Ticket {
   };
 }
 
+// The statuses each issue type's workflow allows, from Jira's project statuses endpoint.
+
+export type WorkflowStatuses = Record<string, string[]>;
+
+export interface RawProjectStatuses {
+  name?: string;
+  statuses?: { name?: string }[];
+}
+
+export function normalizeProjectStatuses(raw: RawProjectStatuses[]): WorkflowStatuses {
+  return Object.fromEntries(raw.filter((type) => type.name)
+    .map((type) => [type.name!, (type.statuses ?? []).map((status) => status.name ?? '').filter(Boolean)]));
+}
+
+export function projectKey(ticketKey: string): string {
+  return ticketKey.replace(/-\d+$/, '');
+}
+
 export type { RawIssue };

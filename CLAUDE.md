@@ -16,6 +16,7 @@ build step and no runtime dependency. `npm install` only brings tsc and the Node
 ```sh
 make check     # tsc --noEmit, then node --test
 make run       # the server, on the configured port (4477)
+make dev       # the server without the supervisor, restarting on every source change
 make demo      # made-up sample data on port 4478, with its own config and cache in a temp dir
 make doctor    # config, gh login, claude CLI and one full fetch, against real services
 ```
@@ -55,7 +56,9 @@ snapshot and the current config, so a settings change applies without refetching
 | `core/model.ts` | Snapshot, PR-to-ticket linking, epic and team grouping |
 | `core/next.ts` | the board-to-text description and the "What next" prompt |
 | `server/collect.ts` | one refresh; each source fails on its own |
-| `server/main.ts` | routes, single-flight refresh and Claude calls, the timer |
+| `server/main.ts` | a tiny supervisor that runs `app.ts` and restarts it after an update |
+| `server/app.ts` | routes, single-flight refresh and Claude calls, the timers, the update check |
+| `core/update.ts`, `sources/git-update.ts` | whether the checkout is behind its upstream, and the fast-forward |
 | `server/demo.ts` | the demo snapshot and config |
 
 ### Gotchas
