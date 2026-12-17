@@ -17,6 +17,18 @@ test('the board description names tickets with their PRs and flags', () => {
   assert.match(text, /## Needs me\n- #1 "feat: ABC-1 do the thing": Failing: Test/);
 });
 
+test('review requests and PRs carry their size, and a missing size adds nothing', () => {
+  const size = { additions: 70, deletions: 10, files: [{ path: 'a.ts', additions: 70, deletions: 10 }] };
+  const sized = describeBoard(buildBoard(makeSnapshot({
+    myTickets: [makeTicket()],
+    prs: [makePr({ size })],
+    reviewRequests: [{ repo: 'acme/app', number: 9, title: 'Fix it', url: 'https://example.com/9', author: 'sam', isDraft: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', size }],
+  }), makeConfig(), [], now));
+  assert.match(sized, /Fix it": sam asked for your review .* \(size S: 80 changed lines in 1 file\)/);
+  assert.match(sized, /#1 "feat: ABC-1 do the thing" \(.*, size S: 80 changed lines in 1 file\)/);
+  assert.doesNotMatch(describeBoard(board), /size /);
+});
+
 test('notes are added only when set', () => {
   assert.doesNotMatch(nextPrompt(board, now, ''), /own notes/);
   assert.match(nextPrompt(board, now, 'Never merge X.'), /own notes, which override the guidance above:\nNever merge X\./);

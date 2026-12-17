@@ -1,4 +1,5 @@
 import type { Board } from './board.ts';
+import type { Effort } from './effort.ts';
 import type { Check } from './github.ts';
 import type { Flag } from './rules.ts';
 import type { Todo } from './todos.ts';
@@ -7,6 +8,13 @@ import type { Todo } from './todos.ts';
 
 function blockingFailures(checks: Check[]): string[] {
   return [...new Set(checks.filter((check) => check.required !== false).map((check) => check.name))];
+}
+
+// The real numbers let Claude call a review small or large without guessing. Minutes are left out
+// on purpose, since they are only an estimate from these same numbers.
+
+function sizeText(effort: Effort): string {
+  return `size ${effort.bucket}: ${effort.lines} changed lines in ${effort.files} ${effort.files === 1 ? 'file' : 'files'}`;
 }
 
 // Packs the board into short lines, which costs fewer tokens than JSON and reads the same.
@@ -24,7 +32,7 @@ export function describeBoard(board: Board, todos: Todo[] = []): string {
       }
       text = `Failing: ${failing.join(', ')}`;
     }
-    return `- ${flag.label} "${flag.title}": ${text}`;
+    return `- ${flag.label} "${flag.title}": ${text}${flag.effort ? ` (${sizeText(flag.effort)})` : ''}`;
   };
   const pushFlags = (tier: string): void => {
     for (const flag of flags(tier)) {
@@ -64,7 +72,8 @@ export function describeBoard(board: Board, todos: Todo[] = []): string {
         const failing = blockingFailures(pr.failedChecks).length;
         const ci = failing > 0 ? `, ${failing} failing checks` : '';
         const approved = pr.approvedBefore.length > 0 ? `, approved before by ${pr.approvedBefore.join(', ')}` : '';
-        return `#${pr.number} "${pr.title}" (${state}${ci}${approved})`;
+        const size = pr.effort ? `, ${sizeText(pr.effort)}` : '';
+        return `#${pr.number} "${pr.title}" (${state}${ci}${approved}${size})`;
       });
       const said = item.prs.flatMap((pr) => pr.latestComments.map((comment) =>
         `  - ${comment.mine ? 'My latest comment' : `Latest from ${comment.author}`} on #${pr.number} (${comment.at.slice(0, 10)}): "${comment.body}"`));
@@ -120,6 +129,10 @@ After that the number alone is enough. Don't repeat what the board already shows
 reviewer lists, unless it is the reason. No preamble and no closing summary.
 
 Only failing checks that block merging are listed. Don't mention any others.
+
+Review requests and PRs carry a size, such as "size S: 80 changed lines in 3 files". Use it to
+pick: a small review that unblocks someone is a quick win to start with, and a large one needs a
+longer slot. Quote the size only when it is the reason.
 
 Read the latest comments on each PR. If my latest comment says a PR is on hold, parked or waiting on
 something, don't suggest working on it.
