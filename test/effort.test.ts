@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DEFAULT_CONFIG } from '../src/core/config.ts';
+import { buildBoard } from '../src/core/board.ts';
+import { type Config, DEFAULT_CONFIG } from '../src/core/config.ts';
 import { estimateEffort, isIgnoredPath, type PrSize } from '../src/core/effort.ts';
+import { makeConfig, makePr, makeSnapshot, makeTicket } from './helpers.ts';
 
 function size(files: [string, number, number][], extra = { additions: 0, deletions: 0 }): PrSize {
   const listed = files.map(([path, additions, deletions]) => ({ path, additions, deletions }));
@@ -16,6 +18,19 @@ function size(files: [string, number, number][], extra = { additions: 0, deletio
 test('a one-line change is the smallest bucket', () => {
   const effort = estimateEffort(size([['src/a.ts', 1, 0]]), DEFAULT_CONFIG);
   assert.deepEqual([effort.bucket, effort.minutes], ['XS', 5]);
+});
+
+test('each section can turn the estimate off', () => {
+  const size = { additions: 70, deletions: 10, files: [{ path: 'a.ts', additions: 70, deletions: 10 }] };
+  const request = { repo: 'acme/app', number: 9, title: 'Fix it', url: 'https://example.com/9', author: 'sam', isDraft: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', size };
+  const build = (effort: Partial<Config['effort']>) => {
+    const config = makeConfig({ effort: { ...DEFAULT_CONFIG.effort, ...effort } });
+    const board = buildBoard(makeSnapshot({ myTickets: [makeTicket()], prs: [makePr({ size })], reviewRequests: [request] }), config, [], new Date('2026-12-02T12:00:00Z'));
+    return [board.flags.find((flag) => flag.rule === 'review-request')?.effort, board.groups[0]?.items[0]?.prs[0]?.effort];
+  };
+  assert.deepEqual(build({}).map(Boolean), [true, true]);
+  assert.deepEqual(build({ showInNeedsYou: false }).map(Boolean), [false, true]);
+  assert.deepEqual(build({ showInYourWork: false }).map(Boolean), [true, false]);
 });
 
 test('lockfiles and snapshots do not count toward effort', () => {

@@ -107,7 +107,7 @@ function reviewRequestFlags(requests: ReviewRequest[], config: Config, now: Date
       url: request.url,
       title: request.title,
       short: shortTitle(request.title),
-      ...(request.size ? { effort: estimateEffort(request.size, config) } : {}),
+      ...(request.size && config.effort.showInNeedsYou ? { effort: estimateEffort(request.size, config) } : {}),
     };
     if (request.answeredAt) {
       return {

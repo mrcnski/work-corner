@@ -41,6 +41,8 @@ export interface Config {
     sandboxLinkText: string;
   };
   effort: {
+    showInNeedsYou: boolean;
+    showInYourWork: boolean;
     minutesPer100Lines: number;
     ignorePaths: string[];
   };
@@ -94,6 +96,8 @@ export const DEFAULT_CONFIG: Config = {
     sandboxLinkText: 'Sandbox',
   },
   effort: {
+    showInNeedsYou: true,
+    showInYourWork: true,
     minutesPer100Lines: 8,
     ignorePaths: ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', '*.snap', '*.min.js', '*.min.css', '**/generated/**'],
   },
@@ -156,6 +160,8 @@ export const FIELDS: Field[] = [
   { path: 'hygiene.sandboxLabel', section: 'Check details', label: 'Sandbox label', help: 'The PR label that deploys a sandbox.', type: 'string' },
   { path: 'hygiene.sandboxLinkText', section: 'Check details', label: 'Sandbox link text', help: 'The text of the sandbox link in the bot comment, for example [Sandbox](https://...).', type: 'string' },
 
+  { path: 'effort.showInNeedsYou', section: 'Review effort', label: 'Show in Needs you', help: 'Show the size on review requests, and give it to What next.', type: 'boolean' },
+  { path: 'effort.showInYourWork', section: 'Review effort', label: 'Show in Your work', help: 'Show the size on your own PRs, and give it to What next.', type: 'boolean' },
   { path: 'effort.minutesPer100Lines', section: 'Review effort', label: 'Minutes per 100 changed lines', help: 'Review time is a few minutes, plus half a minute per file, plus this rate per 100 lines.', type: 'number', min: 1 },
   { path: 'effort.ignorePaths', section: 'Review effort', label: 'Ignore paths', help: 'One glob per line, such as yarn.lock or **/generated/**. Matching files do not count toward review effort.', type: 'list' },
 

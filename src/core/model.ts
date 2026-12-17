@@ -194,7 +194,7 @@ export function toPrView(pr: PullRequest, config: Config, login = ''): PrView {
     failedChecks: pr.checks.filter((check) => check.state === 'failure'),
     pendingChecks: pr.checks.filter((check) => check.state === 'pending').length,
     sandboxUrl: findSandboxUrl(pr, config.hygiene.sandboxLinkText),
-    effort: pr.size ? estimateEffort(pr.size, config) : null,
+    effort: pr.size && config.effort.showInYourWork ? estimateEffort(pr.size, config) : null,
     latestComments: latestComments(pr, login, config),
     approvedBefore: approvedBefore(pr, login),
   };
