@@ -1067,12 +1067,14 @@ code {
   }
 }
 
-.pill.effort {
+.effort {
+  flex: none;
   color: var(--muted);
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.pill.effort-L,
-.pill.effort-XL {
+.effort-L,
+.effort-XL {
   color: var(--warn);
 }

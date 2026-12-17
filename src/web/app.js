@@ -126,7 +126,7 @@ function effortChip(effort) {
     return false;
   }
   const detail = `About ${effort.minutes} min to review: ${effort.lines} changed lines in ${effort.files} files, not counting ignored paths.`;
-  return h('span', { class: `pill effort effort-${effort.bucket}`, title: detail }, `${effort.bucket} · ${effort.minutes} min`);
+  return h('span', { class: `effort effort-${effort.bucket}`, title: detail }, `${effort.bucket} · ${effort.minutes} min`);
 }
 
 // Several flags on one PR or ticket read better as one row.
