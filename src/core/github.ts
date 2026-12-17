@@ -1,3 +1,5 @@
+import type { PrSize } from './effort.ts';
+
 export type CheckState = 'success' | 'failure' | 'pending' | 'skipped';
 
 export interface Check {
@@ -34,6 +36,7 @@ export interface PullRequest {
   checks: Check[];
   activity: Activity[];
   reviewRequests: string[];
+  size?: PrSize;
 
   // Set when the PR waits in the merge queue or has auto-merge on. Missing when the lookup failed
   // or in older caches.
@@ -66,6 +69,7 @@ export interface ReviewRequest {
   isDraft: boolean;
   createdAt: string;
   updatedAt: string;
+  size?: PrSize;
 
   // When and by whom you were last asked. Missing when the lookup failed or in older caches.
 
@@ -106,6 +110,15 @@ interface RawPullRequest {
   reviews?: { author?: { login: string } | null; state: string; submittedAt: string; body?: string }[];
   comments?: { author?: { login: string } | null; createdAt: string; body?: string }[];
   reviewRequests?: { login?: string; name?: string; slug?: string }[];
+  additions?: number;
+  deletions?: number;
+  files?: { path: string; additions: number; deletions: number }[];
+}
+
+interface RawSize {
+  additions?: number;
+  deletions?: number;
+  files?: { path: string; additions: number; deletions: number }[];
 }
 
 interface RawSearchResult {
@@ -168,6 +181,17 @@ export function parseOptionalChecks(raw: RawRequiredChecks): Map<number, Set<str
       .map((context) => context.name || context.context || 'check')));
   }
   return optional;
+}
+
+export function normalizeSize(raw: RawSize): PrSize | undefined {
+  if (raw.additions === undefined || raw.deletions === undefined) {
+    return undefined;
+  }
+  return {
+    additions: raw.additions,
+    deletions: raw.deletions,
+    files: (raw.files ?? []).map((file) => ({ path: file.path, additions: file.additions, deletions: file.deletions })),
+  };
 }
 
 // `gh pr list` can't say whether a PR is in the merge queue, so a GraphQL query asks per PR.
@@ -277,10 +301,11 @@ export function normalizePullRequest(repo: string, raw: RawPullRequest, optional
     }),
     activity: [...reviews, ...comments].sort((a, b) => a.at.localeCompare(b.at)),
     reviewRequests: (raw.reviewRequests ?? []).map((request) => request.login ?? request.name ?? request.slug ?? '').filter(Boolean),
+    size: normalizeSize(raw),
   };
 }
 
-export function normalizeReviewRequest(raw: RawSearchResult, requested?: RequestTime): ReviewRequest {
+export function normalizeReviewRequest(raw: RawSearchResult, requested?: RequestTime, size?: PrSize): ReviewRequest {
   return {
     repo: raw.repository.nameWithOwner,
     number: raw.number,
@@ -290,9 +315,10 @@ export function normalizeReviewRequest(raw: RawSearchResult, requested?: Request
     isDraft: raw.isDraft ?? false,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    size,
     ...(requested ? { requestedAt: requested.at, requestedBy: requested.by } : {}),
     ...(requested?.answeredAt ? { answeredAt: requested.answeredAt } : {}),
   };
 }
 
-export type { RawMergeQueue, RawPullRequest, RawRequestTimes, RawRequiredChecks, RawSearchResult };
+export type { RawMergeQueue, RawPullRequest, RawRequestTimes, RawRequiredChecks, RawSearchResult, RawSize };

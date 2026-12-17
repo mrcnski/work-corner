@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   mergeQueueQuery,
   normalizePullRequest,
+  normalizeSize,
   parseMergeQueue,
   parseOptionalChecks,
   parseRequestTimes,
@@ -54,6 +55,12 @@ test('checks that do not block merging are marked optional', () => {
     statusCheckRollup: [{ name: 'WDIO', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'Test', status: 'COMPLETED', conclusion: 'FAILURE' }],
   }, optional.get(7));
   assert.deepEqual(pr.checks.map((check) => [check.name, check.required]), [['WDIO', false], ['Test', true]]);
+});
+
+test('size comes from the additions, deletions and file list', () => {
+  const size = normalizeSize({ additions: 12, deletions: 3, files: [{ path: 'a.ts', additions: 12, deletions: 3 }] });
+  assert.deepEqual(size, { additions: 12, deletions: 3, files: [{ path: 'a.ts', additions: 12, deletions: 3 }] });
+  assert.equal(normalizeSize({}), undefined);
 });
 
 test('a merge queue entry wins over auto-merge, and a PR with neither is not queued', () => {

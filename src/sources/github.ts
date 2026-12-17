@@ -1,8 +1,10 @@
+import type { PrSize } from '../core/effort.ts';
 import {
   type MergedPr,
   mergeQueueQuery,
   normalizePullRequest,
   normalizeReviewRequest,
+  normalizeSize,
   parseMergeQueue,
   parseOptionalChecks,
   parseRequestTimes,
@@ -12,6 +14,7 @@ import {
   type RawPullRequest,
   type RawRequestTimes,
   type RawRequiredChecks,
+  type RawSize,
   type RawSearchResult,
   type RequestTime,
   type ReviewRequest,
@@ -23,6 +26,7 @@ import { run } from './run.ts';
 const PR_FIELDS = [
   'number', 'title', 'url', 'author', 'isDraft', 'reviewDecision', 'createdAt', 'updatedAt',
   'headRefName', 'labels', 'body', 'statusCheckRollup', 'reviews', 'comments', 'reviewRequests',
+  'additions', 'deletions', 'files',
 ].join(',');
 
 export async function fetchLogin(): Promise<string> {
@@ -101,7 +105,20 @@ export async function fetchReviewRequests(repos: string[], login: string): Promi
   const byRepo = Map.groupBy(raws, (raw) => raw.repository.nameWithOwner);
   const times = new Map((await Promise.all([...byRepo].map(async ([repo, list]) =>
     [repo, await fetchRequestTimes(repo, list.map((raw) => raw.number), login)] as const))));
-  return raws.map((raw) => normalizeReviewRequest(raw, times.get(raw.repository.nameWithOwner)?.get(raw.number)));
+  const sizes = await Promise.all(raws.map((raw) => fetchSize(raw.repository.nameWithOwner, raw.number)));
+  return raws.map((raw, index) => normalizeReviewRequest(raw, times.get(raw.repository.nameWithOwner)?.get(raw.number), sizes[index]));
+}
+
+// The search can't return size, so each request needs its own call. A failed lookup only loses the
+// effort chip.
+
+async function fetchSize(repo: string, number: number): Promise<PrSize | undefined> {
+  try {
+    const stdout = await run('gh', ['pr', 'view', String(number), '--repo', repo, '--json', 'additions,deletions,files']);
+    return normalizeSize(JSON.parse(stdout) as RawSize);
+  } catch {
+    return undefined;
+  }
 }
 
 // The search can't say when you were asked. Without this, a request shows the PR's age instead.

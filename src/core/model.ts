@@ -1,5 +1,6 @@
 import type { Config } from './config.ts';
 import type { Check, MergedPr, PullRequest, ReviewRequest } from './github.ts';
+import { type Effort, estimateEffort } from './effort.ts';
 import { extractKeys, type Ticket, type WorkflowStatuses } from './jira.ts';
 
 export interface SourceError {
@@ -53,6 +54,7 @@ export interface PrView {
   failedChecks: Check[];
   pendingChecks: number;
   sandboxUrl: string | null;
+  effort: Effort | null;
 
   // The latest word from you and from anyone else, so the prompt can see a PR put on hold.
 
@@ -192,6 +194,7 @@ export function toPrView(pr: PullRequest, config: Config, login = ''): PrView {
     failedChecks: pr.checks.filter((check) => check.state === 'failure'),
     pendingChecks: pr.checks.filter((check) => check.state === 'pending').length,
     sandboxUrl: findSandboxUrl(pr, config.hygiene.sandboxLinkText),
+    effort: pr.size && config.effort.showInYourWork ? estimateEffort(pr.size, config) : null,
     latestComments: latestComments(pr, login, config),
     approvedBefore: approvedBefore(pr, login),
   };

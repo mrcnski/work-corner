@@ -1066,3 +1066,15 @@ code {
     display: none;
   }
 }
+
+.effort {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.effort-L,
+.effort-XL {
+  color: var(--warn);
+}

@@ -1,4 +1,5 @@
 import type { Config } from './config.ts';
+import { type Effort, estimateEffort } from './effort.ts';
 import type { MergedPr, PullRequest, ReviewRequest } from './github.ts';
 import { projectKey, type Ticket } from './jira.ts';
 import { findSandboxUrl, githubPerson, isIgnoredAuthor, type Person, prKeys, type ShortTitle, shortTitle, type Snapshot } from './model.ts';
@@ -35,6 +36,7 @@ export interface Flag {
   text: string;
   heat?: Heat;
   people?: Person[];
+  effort?: Effort;
 }
 
 // How overdue stale work is: 1 past the threshold, 2 past twice it, 3 past four times it.
@@ -97,7 +99,7 @@ const NOTION_PATTERN = /notion\.(so|com|site)\//i;
 
 // A comment after the latest request answers it until someone asks again.
 
-function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
+function reviewRequestFlags(requests: ReviewRequest[], config: Config, now: Date): Flag[] {
   return requests.map((request) => {
     const by = request.requestedBy ?? request.author;
     const base = {
@@ -105,6 +107,7 @@ function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
       url: request.url,
       title: request.title,
       short: shortTitle(request.title),
+      ...(request.size && config.effort.showInNeedsYou ? { effort: estimateEffort(request.size, config) } : {}),
     };
     if (request.answeredAt) {
       return {
@@ -295,7 +298,7 @@ export function evaluate(snapshot: Snapshot, config: Config, now: Date): Flag[] 
     prKeys(pr).forEach((key) => latestMerged.set(key, pr));
   }
   return [
-    ...reviewRequestFlags(snapshot.reviewRequests, now),
+    ...reviewRequestFlags(snapshot.reviewRequests, config, now),
     ...snapshot.prs.flatMap((pr) => prFlags(pr, tickets, snapshot, config, now)),
     ...snapshot.myTickets.flatMap((ticket) => ticketFlags(ticket, openPrs.get(ticket.key) ?? [], latestMerged.get(ticket.key), snapshot, config, now)),
   ];
