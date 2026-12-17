@@ -125,11 +125,38 @@ function reviewRequestFlags(requests: ReviewRequest[], now: Date): Flag[] {
   });
 }
 
-// A PR whose base branch has no protection, such as one stacked on another PR, has no review
-// decision, so a pending request counts too.
+// Tells whether a PR with changes requested is back with its reviewers. GitHub keeps "changes
+// requested" after a re-request, so the decision alone can't say whose move it is. Handed back
+// means:
+//
+// - every reviewer who has reviewed is asked again. One left out, say an approver, keeps the PR
+//   with me.
+// - dismissed reviews, my own reviews and bots don't count.
+// - reviewers who were asked but haven't reviewed yet don't matter.
+
+function handedBack(pr: PullRequest): boolean {
+  const reviewers = new Set(pr.activity
+    .filter((item) => item.kind === 'review' && item.state !== 'DISMISSED' && item.author !== pr.author && !item.author.endsWith('[bot]'))
+    .map((item) => item.author));
+  return reviewers.size > 0 && [...reviewers].every((author) => pr.reviewRequests.includes(author));
+}
+
+// Tells whether a PR waits on reviewers, so it goes under "Waiting on others". It does when:
+//
+// - GitHub requires a review, or a review is requested on a PR with no decision, such as one
+//   stacked on another PR.
+// - changes were requested and the PR is handed back.
+//
+// It doesn't for a draft, or for an approved PR, which is with me whoever else is still requested.
 
 function awaitingReview(pr: PullRequest): boolean {
-  return !pr.isDraft && (pr.reviewDecision === 'REVIEW_REQUIRED' || (pr.reviewDecision === '' && pr.reviewRequests.length > 0));
+  if (pr.isDraft || pr.reviewDecision === 'APPROVED') {
+    return false;
+  }
+  if (pr.reviewDecision === 'CHANGES_REQUESTED') {
+    return handedBack(pr);
+  }
+  return pr.reviewDecision === 'REVIEW_REQUIRED' || pr.reviewRequests.length > 0;
 }
 
 function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapshot, config: Config, now: Date): Flag[] {
@@ -138,11 +165,12 @@ function prFlags(pr: PullRequest, tickets: Map<string, Ticket>, snapshot: Snapsh
     flags.push({ rule, tier, label: prLabel(pr), url: pr.url, title: pr.title, short: shortTitle(pr.title), text, ...extra });
   };
 
-  if (pr.reviewDecision === 'CHANGES_REQUESTED') {
+  if (pr.reviewDecision === 'CHANGES_REQUESTED' && !handedBack(pr)) {
     flag('changes-requested', 'needs-you', 'Changes requested');
   }
   const feedback = lastUnansweredFeedback(pr, snapshot.login, config);
-  if (feedback && pr.reviewDecision !== 'CHANGES_REQUESTED') {
+  const reRequested = feedback?.kind === 'review' && pr.reviewRequests.includes(feedback.author);
+  if (feedback && pr.reviewDecision !== 'CHANGES_REQUESTED' && !reRequested) {
     flag('new-feedback', 'needs-you', `${feedback.author} left ${feedback.kind === 'review' ? 'a review' : 'a comment'} ${formatAge(feedback.at, now)} ago`, { people: [githubPerson(feedback.author)] });
   }
   const failed = pr.checks.filter((check) => check.state === 'failure');
